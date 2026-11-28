@@ -98,6 +98,9 @@ function weekOf(iso){let w=1;for(const d of daysOf(iso.slice(0,7))){if(d>iso)bre
 const DEFAULT_SUP=['CAVELI','BIDFOOD','ICB','3 ARAUCO','ARIZTIA','PERDICES','COCA COLA','OLIVO','QUIYALLES','PALTAS','LEÑA','PACKOUT','SUPERM','FERIA','PUKARA','BENCINA','MELI','GAG','FEYSER','OTROS'];
 
 /* ============ capa de datos: local o Firebase ============ */
+function parseFbCfg(t){t=String(t||'').trim();const m=t.match(/\{[\s\S]*\}/);if(!m)throw new Error('no config');
+  try{return JSON.parse(m[0])}catch{}
+  const j=m[0].replace(/'/g,'"').replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g,'$1"$2":').replace(/,\s*}/g,'}');return JSON.parse(j)}
 const LS=k=>localStorage.getItem(k),LSset=(k,v)=>localStorage.setItem(k,v);
 const Store={mode:'local',db:null,fs:null,auth:null,
   async init(){
@@ -337,6 +340,7 @@ function vAjustes(){
   <div class="card"><h3 style="margin-top:0">Base de datos (Firebase)</h3><p class="note">Estado: <b>${Store.mode==='firebase'?'conectado a Firebase':'modo local (solo este dispositivo)'}</b>. Para sincronizar entre dispositivos pega aquí la configuración de tu app web de Firebase (JSON) y recarga.</p>
   <textarea id="fb" rows="5" style="width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;font:12px monospace" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}'>${esc(fb)}</textarea>
   <div class="row" style="margin-top:8px"><button class="btn" id="sf">Guardar y recargar</button>${Store.mode==='firebase'?'<button class="btn sec" id="lo">Cerrar sesión</button>':''}</div>
+  ${Store.mode==='firebase'?'<div class="row"><button class="btn" id="up">⬆ Subir datos de este dispositivo a Firebase</button></div><div id="upr" class="note"></div>':''}
   <div class="row"><button class="btn sec" id="ex">⬇ Exportar respaldo (JSON)</button></div>
   <div class="row"><div><label>Importar respaldo (JSON)</label><input type="file" id="bf" accept=".json"></div></div></div></div></div>`;
   document.querySelectorAll('[data-si]').forEach(i=>i.onchange=async()=>{const old=S.cfg.suppliers[i.dataset.si],nu=i.value.trim().toUpperCase();if(!nu)return;
@@ -350,7 +354,12 @@ function vAjustes(){
   $('#nsb').onclick=async()=>{const v=$('#ns').value.trim().toUpperCase();if(v&&!S.cfg.suppliers.includes(v)){S.cfg.suppliers.push(v);await saveCfg();vAjustes()}};
   $('#sa').onclick=async()=>{LSset('gf:akey',$('#ak').value.trim());LSset('gf:model',$('#md').value);S.cfg.commission=num($('#cm').value);await saveCfg();alert('Guardado')};
   $('#xf').onchange=e=>e.target.files[0]&&importXlsx(e.target.files[0]);
-  $('#sf').onclick=()=>{const v=$('#fb').value.trim();if(v){try{JSON.parse(v)}catch{alert('El JSON no es válido');return}LSset('gf:fbcfg',v)}else localStorage.removeItem('gf:fbcfg');location.reload()};
+  $('#sf').onclick=()=>{const v=$('#fb').value.trim();if(v){let c;try{c=parseFbCfg(v)}catch{alert('No pude leer la configuración. Pega el bloque firebaseConfig completo, con las llaves { }.');return}
+    if(!c.apiKey||!c.projectId){alert('Falta apiKey o projectId en la configuración');return}LSset('gf:fbcfg',JSON.stringify(c))}else localStorage.removeItem('gf:fbcfg');location.reload()};
+  if($('#up'))$('#up').onclick=async()=>{if(!confirm('Copia a Firebase los datos guardados en este dispositivo (meses, fotos y ajustes). Reemplaza lo que haya en Firebase. ¿Continuar?'))return;
+    const skip=['gf:pin','gf:akey','gf:model','gf:fbcfg'];const ks=Object.keys(localStorage).filter(k=>k.startsWith('gf:')&&!skip.includes(k));let n=0;
+    $('#upr').innerHTML='<span class="spin"></span>Subiendo…';
+    try{for(const k of ks){await Store.set(k.slice(3),JSON.parse(localStorage.getItem(k)));n++}$('#upr').innerHTML=`<span class="pos">✔ ${n} elementos subidos a Firebase.</span>`;S.months={};await loadCfg()}catch(e){$('#upr').innerHTML=`<span class="neg">Error: ${esc(e.message)}</span>`}};
   if($('#lo'))$('#lo').onclick=async()=>{await Store.auth.signOut(Store.authI);location.reload()};
   $('#bf').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());if(!j.months)throw new Error('Archivo no válido');
     if(!confirm('Esto reemplaza los meses que vienen en el respaldo. ¿Continuar?'))return;
