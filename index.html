@@ -169,7 +169,7 @@ async function loginPin(){
   <input type="password" id="pin" inputmode="numeric" autocomplete="off"><p id="err" class="neg"></p><button class="btn" style="width:100%" id="go">${h?'Entrar':'Crear PIN'}</button></div>`;
   const go=async()=>{const v=$('#pin').value;if(v.length<4){$('#err').textContent='Mínimo 4 dígitos';return}
     const hv=await sha(v);if(!h){LSset('gf:pin',hv);start()}else if(hv===h)start();else $('#err').textContent='PIN incorrecto'};
-  $('#go').onclick=go;$('#pin').onkeydown=e=>e.key==='Enter'&&go();$('#pin').focus();
+  $('#go').onclick=go;$('#pin').onkeydown=e=>{if(e.key==='Enter')go()};$('#pin').focus();
 }
 async function start(){
   await loadCfg();
