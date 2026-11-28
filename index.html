@@ -169,6 +169,7 @@ function resumen(k){
 async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 async function boot(){
   if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+  if(location.hash.startsWith('#cfg=')){try{const c=JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(5)))));if(c.apiKey&&c.projectId)LSset('gf:fbcfg',JSON.stringify(c))}catch{}history.replaceState(null,'',location.pathname)}
   await Store.init();
   if(Store.mode==='firebase'&&!Store.user)return loginFirebase();
   if(Store.mode==='local')return loginPin();
@@ -328,7 +329,9 @@ function vAjustes(){
   $('#main').innerHTML=`<div class="g2">
   <div class="card"><h3 style="margin-top:0">Proveedores</h3><p class="note">Son las columnas de la grilla de compras. Para renombrar, edita el texto.</p>
   <div id="sl">${S.cfg.suppliers.map((s,i)=>`<div class="row"><input type="text" data-si="${i}" value="${esc(s)}"><div class="s"><button class="btn red" data-sd="${i}" style="padding:6px 10px">✕</button></div></div>`).join('')}</div>
-  <div class="row"><input type="text" id="ns" placeholder="Nuevo proveedor"><div class="s"><button class="btn" id="nsb">Agregar</button></div></div></div>
+  <div class="row"><input type="text" id="ns" placeholder="Nuevo proveedor"><div class="s"><button class="btn" id="nsb">Agregar</button></div></div>
+  <h3>Equivalencias de empresa</h3><p class="note">Se aprenden solas la primera vez que subes una factura: la razón social o RUT de la factura se asocia a la columna que elegiste.</p>
+  ${(S.cfg.aliases||[]).map((a,i)=>`<div class="row"><div style="font-size:13px">${esc(a.label)} → <b>${esc(a.s)}</b></div><div class="s"><button class="btn red" data-ad="${i}" style="padding:4px 9px">✕</button></div></div>`).join('')||'<p class="note">Aún no hay equivalencias.</p>'}</div>
   <div><div class="card" style="margin-bottom:12px"><h3 style="margin-top:0">Categorías (colores de Sueldos y gastos fijos)</h3>
   ${S.cfg.cats.map((c,i)=>`<div class="row"><input type="color" data-cc="${i}" value="${c.color}" style="flex:0 0 46px;height:38px;border:1px solid var(--line);border-radius:8px;padding:2px"><input type="text" data-cn="${i}" value="${esc(c.nombre)}">${c.id!=='otros'?`<div class="s"><button class="btn red" data-cd="${i}" style="padding:6px 10px">✕</button></div>`:''}</div>`).join('')}
   <div class="row"><input type="text" id="ncn" placeholder="Nueva categoría"><div class="s"><button class="btn" id="ncb">Agregar</button></div></div></div>
@@ -341,22 +344,25 @@ function vAjustes(){
   <div class="card"><h3 style="margin-top:0">Base de datos (Firebase)</h3><p class="note">Estado: <b>${Store.mode==='firebase'?'conectado a Firebase':'modo local (solo este dispositivo)'}</b>. Para sincronizar entre dispositivos pega aquí la configuración de tu app web de Firebase (JSON) y recarga.</p>
   <textarea id="fb" rows="5" style="width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;font:12px monospace" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}'>${esc(fb)}</textarea>
   <div class="row" style="margin-top:8px"><button class="btn" id="sf">Guardar y recargar</button>${Store.mode==='firebase'?'<button class="btn sec" id="lo">Cerrar sesión</button>':''}</div>
-  ${Store.mode==='firebase'?'<div class="row"><button class="btn" id="up">⬆ Subir datos de este dispositivo a Firebase</button></div><div id="upr" class="note"></div>':''}
+  ${Store.mode==='firebase'?'<div class="row"><button class="btn sec" id="lk">🔗 Copiar enlace para conectar otro dispositivo</button></div><div class="row"><button class="btn" id="up">⬆ Subir datos de este dispositivo a Firebase</button></div><div id="upr" class="note"></div>':''}
   <div class="row"><button class="btn sec" id="ex">⬇ Exportar respaldo (JSON)</button></div>
   <div class="row"><div><label>Importar respaldo (JSON)</label><input type="file" id="bf" accept=".json"></div></div></div></div></div>`;
   document.querySelectorAll('[data-si]').forEach(i=>i.onchange=async()=>{const old=S.cfg.suppliers[i.dataset.si],nu=i.value.trim().toUpperCase();if(!nu)return;
     if(nu!==old){for(const k of Object.keys(S.months))for(const d of Object.values(S.months[k].compras)){if(d[old]){d[nu]=(d[nu]||[]).concat(d[old]);delete d[old]}}for(const k of Object.keys(S.months))await saveMonth(k)}
-    S.cfg.suppliers[i.dataset.si]=nu;await saveCfg()});
+    (S.cfg.aliases||[]).forEach(a=>{if(a.s===old)a.s=nu});S.cfg.suppliers[i.dataset.si]=nu;await saveCfg()});
   document.querySelectorAll('[data-sd]').forEach(b=>b.onclick=async()=>{const s=S.cfg.suppliers[b.dataset.sd];if(confirm(`¿Quitar la columna ${s}? Los montos ya cargados quedan guardados pero ocultos.`)){S.cfg.suppliers.splice(+b.dataset.sd,1);await saveCfg();vAjustes()}});
   document.querySelectorAll('[data-cc]').forEach(i=>i.onchange=async()=>{S.cfg.cats[i.dataset.cc].color=i.value;await saveCfg()});
   document.querySelectorAll('[data-cn]').forEach(i=>i.onchange=async()=>{const v=i.value.trim();if(v){S.cfg.cats[i.dataset.cn].nombre=v;await saveCfg()}});
   document.querySelectorAll('[data-cd]').forEach(b=>b.onclick=async()=>{if(confirm('¿Quitar esta categoría? Las filas que la usan pasan a "Otros".')){S.cfg.cats.splice(+b.dataset.cd,1);await saveCfg();vAjustes()}});
   $('#ncb').onclick=async()=>{const v=$('#ncn').value.trim();if(v){S.cfg.cats.splice(S.cfg.cats.length-1,0,{id:'c'+uid(),nombre:v,color:'#dddddd'});await saveCfg();vAjustes()}};
+  document.querySelectorAll('[data-ad]').forEach(b=>b.onclick=async()=>{S.cfg.aliases.splice(+b.dataset.ad,1);await saveCfg();vAjustes()});
   $('#nsb').onclick=async()=>{const v=$('#ns').value.trim().toUpperCase();if(v&&!S.cfg.suppliers.includes(v)){S.cfg.suppliers.push(v);await saveCfg();vAjustes()}};
   $('#sa').onclick=async()=>{LSset('gf:akey',$('#ak').value.trim());LSset('gf:model',$('#md').value);S.cfg.commission=num($('#cm').value);await saveCfg();alert('Guardado')};
   $('#xf').onchange=e=>e.target.files[0]&&importXlsx(e.target.files[0]);
   $('#sf').onclick=()=>{const v=$('#fb').value.trim();if(v){let c;try{c=parseFbCfg(v)}catch{alert('No pude leer la configuración. Pega el bloque firebaseConfig completo, con las llaves { }.');return}
     if(!c.apiKey||!c.projectId){alert('Falta apiKey o projectId en la configuración');return}LSset('gf:fbcfg',JSON.stringify(c))}else localStorage.removeItem('gf:fbcfg');location.reload()};
+  if($('#lk'))$('#lk').onclick=async()=>{const url=location.origin+location.pathname+'#cfg='+btoa(unescape(encodeURIComponent(LS('gf:fbcfg'))));
+    try{await navigator.clipboard.writeText(url);alert('Enlace copiado. Envíatelo a ti mismo (WhatsApp o correo) y ábrelo en el otro dispositivo. No lo compartas con otras personas.')}catch{prompt('Copia este enlace y ábrelo en el otro dispositivo:',url)}};
   if($('#up'))$('#up').onclick=async()=>{if(!confirm('Copia a Firebase los datos guardados en este dispositivo (meses, fotos y ajustes). Reemplaza lo que haya en Firebase. ¿Continuar?'))return;
     const skip=['gf:pin','gf:akey','gf:model','gf:fbcfg'];const ks=Object.keys(localStorage).filter(k=>k.startsWith('gf:')&&!skip.includes(k));let n=0;
     $('#upr').innerHTML='<span class="spin"></span>Subiendo…';
@@ -446,9 +452,15 @@ Reglas: "total" es el monto total a pagar con IVA, en pesos chilenos, sin puntos
 }
 function matchSupplier(ai){
   if(!ai)return'';const list=S.cfg.suppliers;
+  for(const key of[norm(ai.rut),norm(ai.razon_social)]){if(!key)continue;const h=(S.cfg.aliases||[]).find(a=>a.ks.includes(key)&&list.includes(a.s));if(h)return h.s}
   for(const c of[ai.proveedor,ai.razon_social]){const n=norm(c);if(!n)continue;
     const hit=list.find(s=>norm(s)===n)||list.find(s=>norm(s).length>2&&(n.includes(norm(s))||norm(s).includes(n)));if(hit)return hit}
   return'';
+}
+function learnAlias(d,sup){
+  const ks=[norm(d.rut),norm(d.razon_social)].filter(k=>k&&k!==norm(sup));if(!ks.length)return;
+  S.cfg.aliases=(S.cfg.aliases||[]).filter(a=>!a.ks.some(k=>ks.includes(k)));
+  S.cfg.aliases.push({ks,label:[d.razon_social,d.rut].filter(Boolean).join(' · '),s:sup});
 }
 function findDup(sup,folio,iso,monto){
   const k=iso.slice(0,7);const c=S.months[k]?.compras||{};
@@ -472,10 +484,12 @@ async function invoiceFlow(file){
   <div id="nsw" class="hide" style="margin-top:6px"><input type="text" id="fns" placeholder="Nombre del nuevo proveedor"></div>
   <div class="row" style="margin-top:8px"><div><label>Monto total (con IVA)</label><input type="number" id="fm" value="${d.total??''}"></div></div>
   <label>Nota</label><input type="text" id="fn" value="${esc(d.descripcion||'')}" placeholder="ej: supermercado: aceite, queso">
-  <div id="dw"></div>
+  <div id="dw"></div><div id="alh" class="note" style="margin-top:6px"></div>
   <div class="row" style="margin-top:12px"><button class="btn sec" id="cn">Cancelar</button><button class="btn" id="sv">Guardar en la grilla</button></div>`;
   const chk=()=>{let s=$('#fs',sh).value;if(s==='__new')s=$('#fns',sh).value.trim().toUpperCase();
     const w=s&&num($('#fm',sh).value)?findDup(s,$('#ff',sh).value.trim(),$('#fd',sh).value,$('#fm',sh).value):null;
+    const ak=[norm(d.rut),norm(d.razon_social)].filter(Boolean);const known=ak.length&&(S.cfg.aliases||[]).some(a=>a.ks.some(k=>ak.includes(k))&&a.s===s);
+    $('#alh',sh).innerHTML=s&&ak.length&&norm(d.razon_social)!==norm(s)?(known?`✔ ${esc(d.razon_social||d.rut)} ya está asociado a ${esc(s)}`:`Se recordará: <b>${esc(d.razon_social||d.rut)}</b> = <b>${esc(s)}</b> (la próxima vez se elige solo)`):'';
     $('#dw',sh).innerHTML=w?`<div class="warn" style="margin-top:8px">⚠ ${esc(w)} Si es otra factura, puedes guardarla igual.</div>`:''};
   $('#fs',sh).onchange=e=>{$('#nsw',sh).classList.toggle('hide',e.target.value!=='__new');chk()};
   ['#fd','#ff','#fm','#fns'].forEach(s=>$(s,sh).oninput=chk);chk();
@@ -485,6 +499,7 @@ async function invoiceFlow(file){
     const iso=$('#fd',sh).value,m=num($('#fm',sh).value);
     if(!s||!iso||!(m>0)){alert('Falta proveedor, fecha o monto');return}
     const k=iso.slice(0,7);if(!S.months[k])await loadMonth(k);
+    learnAlias(d,s);await saveCfg();
     const pid=uid();await Store.set('p:'+pid,photo);
     const list=[...entries(k,iso,s),{id:uid(),m,n:$('#fn',sh).value.trim(),f:$('#ff',sh).value.trim(),p:pid}];
     setEntries(k,iso,s,list);await saveMonth(k);o.remove();S.tab='compras';S.month=k;render();
