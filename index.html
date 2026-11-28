@@ -68,7 +68,9 @@ input[type=text],input[type=number],input[type=date],input[type=password],input[
 @keyframes r{to{transform:rotate(360deg)}}
 .g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
 td input{width:100%;min-width:90px;border:1px solid transparent;background:transparent;text-align:right;padding:3px 4px;border-radius:6px}
-td input:focus{border-color:var(--navy2);background:#fff;outline:0}
+td input[type]{border:1px solid transparent;background:transparent;padding:3px 4px;border-radius:6px}
+td input[type]:hover{border-color:var(--line)}
+td input:focus,td input[type]:focus{border-color:var(--navy2);background:#fff;outline:0}
 td.tl input{text-align:left}
 .hide{display:none}
 </style>
@@ -122,9 +124,18 @@ const Store={mode:'local',db:null,fs:null,auth:null,
 /* ============ estado ============ */
 const S={tab:'compras',month:null,cfg:null,data:null,months:{}};
 const blankMonth=()=>({compras:{},ventas:{},pya:{},rep:{},final:[]});
+const DEFAULT_CATS=[{id:'sueldos',nombre:'Sueldos',color:'#fff1a8'},{id:'creditos',nombre:'Créditos y cuotas',color:'#c9ecc9'},{id:'impuestos',nombre:'Imposiciones e impuestos',color:'#f7cccc'},{id:'arriendo',nombre:'Arriendo',color:'#cfe3f8'},{id:'servicios',nombre:'Servicios y cuentas',color:'#e3d9f5'},{id:'otros',nombre:'Otros',color:'#e8e8e8'}];
+function autoCat(n){const t=norm(n);
+  if(/^(IMPOSICION|IMPUESTO|IVA|F29|PPM)/.test(t))return'impuestos';
+  if(/^(FOGAPE|CUOTA|CREDITO|PRESTAMO|SANTANDER|PANCHO|BANCO)/.test(t))return'creditos';
+  if(/^ARRIENDO/.test(t))return'arriendo';
+  if(/^(LUZ|AGUA|GAS|MOVISTAR|FUDO|SEGURO|QUALITY|PROHYGIENE|TRULY|TUMUNDO|SEGURIDAD|INTERNET|ABASTIBLE)/.test(t))return'servicios';
+  if(/^(COCINER|GARZON|REPARTIDOR|RECEPCION|SUELDO|GABRIELA|JOSE|JEFA|ADMIN)/.test(t))return'sueldos';
+  return'otros'}
+const catOf=r=>r.cat||autoCat(r.nombre);
 async function loadCfg(){
   S.cfg=await Store.get('config')||{suppliers:DEFAULT_SUP,commission:2,months:[]};
-  S.cfg.commission??=2;S.cfg.months??=[];
+  S.cfg.commission??=2;S.cfg.months??=[];S.cfg.cats??=DEFAULT_CATS;
 }
 async function loadMonth(k){
   const d=await Store.get('m:'+k)||blankMonth();
@@ -257,19 +268,43 @@ function vGeneral(){
   document.querySelectorAll('input[data-d]').forEach(i=>i.onchange=async()=>{const v=num(i.value),o=S.months[k][i.dataset.m];if(v)o[i.dataset.d]=v;else delete o[i.dataset.d];await saveMonth(k);re()});
 }
 
-/* ============ vista: sueldos y costos ============ */
+/* ============ vista: sueldos y gastos fijos ============ */
+const catById=id=>S.cfg.cats.find(c=>c.id===id)||S.cfg.cats.find(c=>c.id==='otros')||{id:'otros',nombre:'Otros',color:'#e8e8e8'};
+function itemsModal(title,start,onSave){
+  let list=JSON.parse(JSON.stringify(start));const o=modal('');const sh=$('.sheet',o);
+  const draw=()=>{sh.innerHTML=`<h3>${esc(title)}</h3>
+  ${list.map((e,i)=>`<div class="ent"><div class="row"><div><label>Monto (vacío = solo comentario)</label><input type="number" data-i="${i}" data-f="m" value="${e.m||''}"></div><div class="s"><button class="btn red" data-del="${i}" style="margin-top:16px">Eliminar</button></div></div>
+  <label>Comentario (ej: adelanto de quincena, descuento por…)</label><input type="text" data-i="${i}" data-f="n" value="${esc(e.n)}"></div>`).join('')||'<p class="note">Sin montos.</p>'}
+  <div class="row"><button class="btn sec" id="add">+ Agregar monto</button></div>
+  <div class="row"><button class="btn sec" id="cn">Cancelar</button><button class="btn" id="sv">Guardar</button></div>`;
+  sh.querySelectorAll('input[data-i]').forEach(inp=>inp.oninput=()=>{list[inp.dataset.i][inp.dataset.f]=inp.dataset.f==='m'?num(inp.value):inp.value});
+  sh.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{list.splice(+b.dataset.del,1);draw()});
+  $('#add',sh).onclick=()=>{list.push({id:uid(),m:0,n:''});draw()};$('#cn',sh).onclick=()=>o.remove();
+  $('#sv',sh).onclick=()=>{o.remove();onSave(list.filter(e=>num(e.m)>0||e.n))};};draw();
+}
 function vFinal(){
   const k=S.month,rows=S.months[k].final;
   const tS=rows.reduce((a,r)=>a+num(r.sueldo),0),tH=rows.reduce((a,r)=>a+num(r.horas),0),tA=rows.reduce((a,r)=>a+num(r.adelantos),0);
-  $('#main').innerHTML=`<div class="tw"><table><thead><tr><th style="min-width:200px">Nombre / concepto</th><th>Fecha</th><th>Sueldo líquido</th><th>Horas extras</th><th>Adelantos</th><th>Saldo por pagar</th><th></th></tr></thead><tbody>
-  ${rows.map((r,i)=>`<tr><td class="tl"><input type="text" data-i="${i}" data-f="nombre" value="${esc(r.nombre)}" style="text-align:left;font-weight:600"></td>
+  const byCat={};rows.forEach(r=>{const c=catOf(r);byCat[c]=(byCat[c]||0)+num(r.sueldo)});
+  const chips=S.cfg.cats.filter(c=>byCat[c.id]).map(c=>`<span style="background:${c.color};border-radius:20px;padding:5px 12px;font-weight:600;font-size:13px;border:1px solid #0001">${esc(c.nombre)}: ${CLP(byCat[c.id])}</span>`).join('');
+  const cell=(r,i,f,lk)=>{const list=r[lk]||[];const notes=list.filter(e=>e.n).map(e=>(e.m?CLP(e.m)+': ':'')+e.n).join('\n');const v=num(r[f]);
+    return`<td class="cell" data-i="${i}" data-f="${f}" title="${esc(notes)}">${v?CLP(v):'<span class="note">+</span>'}${notes?' 💬':''}</td>`};
+  $('#main').innerHTML=`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">${chips}</div>
+  <div class="tw"><table><thead><tr><th style="min-width:210px">Nombre / concepto</th><th>Categoría</th><th>Fecha</th><th>Sueldo líquido</th><th>Descuentos</th><th>Adelantos</th><th>Saldo por pagar</th><th></th></tr></thead><tbody>
+  ${rows.map((r,i)=>`<tr style="background:${catById(catOf(r)).color}"><td class="tl"><input type="text" data-i="${i}" data-f="nombre" value="${esc(r.nombre)}" style="text-align:left;font-weight:600"></td>
+  <td><select class="f" data-i="${i}" data-cat="1" style="padding:4px;min-width:130px">${S.cfg.cats.map(c=>`<option value="${c.id}" ${c.id===catOf(r)?'selected':''}>${esc(c.nombre)}</option>`).join('')}</select></td>
   <td><input type="text" data-i="${i}" data-f="fecha" value="${esc(r.fecha)}" style="min-width:50px;width:60px"></td>
-  <td><input type="number" data-i="${i}" data-f="sueldo" value="${r.sueldo||''}"></td><td><input type="number" data-i="${i}" data-f="horas" value="${r.horas||''}"></td>
-  <td><input type="number" data-i="${i}" data-f="adelantos" value="${r.adelantos||''}"></td><td><b>${CLP(num(r.sueldo)-num(r.adelantos))}</b></td><td><button class="btn red" data-del="${i}" style="padding:4px 9px">✕</button></td></tr>`).join('')}</tbody>
-  <tfoot><tr><td>TOTAL GASTOS FIJOS</td><td></td><td>${CLP(tS)}</td><td>${CLP(tH)}</td><td>${CLP(tA)}</td><td>${CLP(tS-tA)}</td><td></td></tr></tfoot></table></div>
+  <td><input type="number" data-i="${i}" data-f="sueldo" value="${r.sueldo||''}"></td>
+  ${cell(r,i,'horas','dl')}${cell(r,i,'adelantos','al')}
+  <td><b>${CLP(num(r.sueldo)-num(r.adelantos))}</b></td><td><button class="btn red" data-del="${i}" style="padding:4px 9px">✕</button></td></tr>`).join('')}</tbody>
+  <tfoot><tr><td>TOTAL GASTOS FIJOS</td><td></td><td></td><td>${CLP(tS)}</td><td>${CLP(tH)}</td><td>${CLP(tA)}</td><td>${CLP(tS-tA)}</td><td></td></tr></tfoot></table></div>
   <div class="row" style="margin-top:10px"><button class="btn" id="addr">+ Agregar fila</button></div>
-  <p class="note">El saldo por pagar es sueldo − adelantos, igual que en tu planilla. Aquí van también imposiciones, créditos, arriendo y cuentas. El total de adelantos es el "Abonado" de General. Esta hoja no se suma a los Gastos de General.</p>`;
-  document.querySelectorAll('input[data-i]').forEach(i=>i.onchange=async()=>{const f=i.dataset.f;rows[i.dataset.i][f]=['sueldo','horas','adelantos'].includes(f)?num(i.value):i.value;await saveMonth(k);vFinal()});
+  <p class="note">Toca un monto de Descuentos o Adelantos para desglosarlo y agregar comentarios (💬). El saldo por pagar es sueldo − adelantos, igual que en tu planilla. El total de adelantos es el "Abonado" de General. Los colores se editan en Ajustes → Categorías.</p>`;
+  document.querySelectorAll('input[data-i]').forEach(i=>i.onchange=async()=>{const f=i.dataset.f;rows[i.dataset.i][f]=f==='sueldo'?num(i.value):i.value;await saveMonth(k);vFinal()});
+  document.querySelectorAll('select[data-cat]').forEach(sl=>sl.onchange=async()=>{rows[sl.dataset.i].cat=sl.value;await saveMonth(k);vFinal()});
+  document.querySelectorAll('td.cell[data-i]').forEach(td=>td.onclick=()=>{const r=rows[td.dataset.i],f=td.dataset.f,lk=f==='horas'?'dl':'al';
+    const start=r[lk]?.length?r[lk]:(num(r[f])?[{id:uid(),m:num(r[f]),n:''}]:[]);
+    itemsModal(`${f==='horas'?'Descuentos':'Adelantos'} · ${r.nombre||'fila'}`,start,async list=>{r[lk]=list;r[f]=list.reduce((a,e)=>a+num(e.m),0);await saveMonth(k);vFinal()})});
   document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(confirm('¿Eliminar esta fila?')){rows.splice(+b.dataset.del,1);await saveMonth(k);vFinal()}});
   $('#addr').onclick=async()=>{rows.push({id:uid(),nombre:'',fecha:'',sueldo:0,horas:0,adelantos:0});await saveMonth(k);vFinal()};
 }
@@ -290,7 +325,10 @@ function vAjustes(){
   <div class="card"><h3 style="margin-top:0">Proveedores</h3><p class="note">Son las columnas de la grilla de compras. Para renombrar, edita el texto.</p>
   <div id="sl">${S.cfg.suppliers.map((s,i)=>`<div class="row"><input type="text" data-si="${i}" value="${esc(s)}"><div class="s"><button class="btn red" data-sd="${i}" style="padding:6px 10px">✕</button></div></div>`).join('')}</div>
   <div class="row"><input type="text" id="ns" placeholder="Nuevo proveedor"><div class="s"><button class="btn" id="nsb">Agregar</button></div></div></div>
-  <div><div class="card" style="margin-bottom:12px"><h3 style="margin-top:0">Lectura de facturas con IA</h3>
+  <div><div class="card" style="margin-bottom:12px"><h3 style="margin-top:0">Categorías (colores de Sueldos y gastos fijos)</h3>
+  ${S.cfg.cats.map((c,i)=>`<div class="row"><input type="color" data-cc="${i}" value="${c.color}" style="flex:0 0 46px;height:38px;border:1px solid var(--line);border-radius:8px;padding:2px"><input type="text" data-cn="${i}" value="${esc(c.nombre)}">${c.id!=='otros'?`<div class="s"><button class="btn red" data-cd="${i}" style="padding:6px 10px">✕</button></div>`:''}</div>`).join('')}
+  <div class="row"><input type="text" id="ncn" placeholder="Nueva categoría"><div class="s"><button class="btn" id="ncb">Agregar</button></div></div></div>
+  <div class="card" style="margin-bottom:12px"><h3 style="margin-top:0">Lectura de facturas con IA</h3>
   <label>API key de Anthropic (se guarda solo en este dispositivo)</label><input type="password" id="ak" value="${esc(key)}" placeholder="sk-ant-...">
   <div style="height:8px"></div><label>Modelo</label><select class="f" id="md"><option value="claude-sonnet-5-5" ${model==='claude-sonnet-5-5'?'selected':''}>claude-sonnet-5-5 (más preciso)</option><option value="claude-haiku-5-5" ${model==='claude-haiku-5-5'?'selected':''}>claude-haiku-5-5 (más barato)</option></select>
   <div style="height:8px"></div><label>Comisión de ventas (%)</label><input type="number" id="cm" step="0.1" value="${S.cfg.commission}"><div style="height:8px"></div><button class="btn" id="sa">Guardar</button></div>
@@ -305,6 +343,10 @@ function vAjustes(){
     if(nu!==old){for(const k of Object.keys(S.months))for(const d of Object.values(S.months[k].compras)){if(d[old]){d[nu]=(d[nu]||[]).concat(d[old]);delete d[old]}}for(const k of Object.keys(S.months))await saveMonth(k)}
     S.cfg.suppliers[i.dataset.si]=nu;await saveCfg()});
   document.querySelectorAll('[data-sd]').forEach(b=>b.onclick=async()=>{const s=S.cfg.suppliers[b.dataset.sd];if(confirm(`¿Quitar la columna ${s}? Los montos ya cargados quedan guardados pero ocultos.`)){S.cfg.suppliers.splice(+b.dataset.sd,1);await saveCfg();vAjustes()}});
+  document.querySelectorAll('[data-cc]').forEach(i=>i.onchange=async()=>{S.cfg.cats[i.dataset.cc].color=i.value;await saveCfg()});
+  document.querySelectorAll('[data-cn]').forEach(i=>i.onchange=async()=>{const v=i.value.trim();if(v){S.cfg.cats[i.dataset.cn].nombre=v;await saveCfg()}});
+  document.querySelectorAll('[data-cd]').forEach(b=>b.onclick=async()=>{if(confirm('¿Quitar esta categoría? Las filas que la usan pasan a "Otros".')){S.cfg.cats.splice(+b.dataset.cd,1);await saveCfg();vAjustes()}});
+  $('#ncb').onclick=async()=>{const v=$('#ncn').value.trim();if(v){S.cfg.cats.splice(S.cfg.cats.length-1,0,{id:'c'+uid(),nombre:v,color:'#dddddd'});await saveCfg();vAjustes()}};
   $('#nsb').onclick=async()=>{const v=$('#ns').value.trim().toUpperCase();if(v&&!S.cfg.suppliers.includes(v)){S.cfg.suppliers.push(v);await saveCfg();vAjustes()}};
   $('#sa').onclick=async()=>{LSset('gf:akey',$('#ak').value.trim());LSset('gf:model',$('#md').value);S.cfg.commission=num($('#cm').value);await saveCfg();alert('Guardado')};
   $('#xf').onchange=e=>e.target.files[0]&&importXlsx(e.target.files[0]);
@@ -319,6 +361,7 @@ function vAjustes(){
 }
 
 /* ============ importar xlsx ============ */
+const cleanC=t=>{t=String(t||'');if(t.includes('Comment:'))t=t.split('Comment:').slice(1).join('\n');return t.replace(/\n?\t?Reply:\n?/g,'\n').replace(/\n\t/g,'\n').trim()};
 function toISO(v){
   if(v instanceof Date){const d=new Date(v.getTime()+12*3600e3);return`${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`}
   const m=String(v||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);return m?`${m[3]}-${pad(m[2])}-${pad(m[1])}`:null;
@@ -344,7 +387,7 @@ async function importXlsx(file){
           const dc=ws[XLSX.utils.encode_cell({r,c:0})];const iso=dc&&toISO(dc.v);if(!iso||iso.slice(0,7)!==k)continue;
           for(const[c,s]of Object.entries(hdr)){
             const cell=ws[XLSX.utils.encode_cell({r,c:+c})];if(!cell)continue;const v=num(cell.v);if(!(v>0))continue;
-            const nota=cell.c?.map(x=>x.t).join(' ').trim()||'';
+            const nota=cleanC(cell.c?.map(x=>x.t).join(' '));
             ((md.compras[iso]??={})[s]??=[]).push({id:uid(),m:v,n:nota,f:''});
           }
         }
@@ -360,7 +403,9 @@ async function importXlsx(file){
           const g=c=>{const x=ws[XLSX.utils.encode_cell({r,c})];return x?x.v:''};
           const nombre=String(g(0)||'').trim();if(!nombre)continue;if(/^TOTAL/i.test(nombre))break;
           const sueldo=num(g(2)),horas=num(g(3)),adel=num(g(5));
-          md.final.push({id:uid(),nombre,fecha:String(g(1)||''),sueldo,horas,adelantos:adel});
+          const items=c=>{const x=ws[XLSX.utils.encode_cell({r,c})];if(!x||!(num(x.v)>0))return[];const nota=cleanC(x.c?.map(y=>y.t).join(' '));
+            const f=String(x.f||'');if(/^\d+(\+\d+)+$/.test(f)){const l=f.split('+').map(n=>({id:uid(),m:+n,n:''}));return nota?[{id:uid(),m:0,n:nota},...l]:l}return[{id:uid(),m:num(x.v),n:nota}]};
+          md.final.push({id:uid(),nombre,fecha:String(g(1)||''),sueldo,horas,adelantos:adel,cat:autoCat(nombre),dl:items(3),al:items(5)});
         }
       }
       S.months[k]=md;await saveMonth(k);n++;
