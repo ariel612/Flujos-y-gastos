@@ -98,9 +98,10 @@ function weekOf(iso){let w=1;for(const d of daysOf(iso.slice(0,7))){if(d>iso)bre
 const DEFAULT_SUP=['CAVELI','BIDFOOD','ICB','3 ARAUCO','ARIZTIA','PERDICES','COCA COLA','OLIVO','QUIYALLES','PALTAS','LEÑA','PACKOUT','SUPERM','FERIA','PUKARA','BENCINA','MELI','GAG','FEYSER','OTROS'];
 
 /* ============ capa de datos: local o Firebase ============ */
-function parseFbCfg(t){t=String(t||'').trim();const m=t.match(/\{[\s\S]*\}/);if(!m)throw new Error('no config');
-  try{return JSON.parse(m[0])}catch{}
-  const j=m[0].replace(/'/g,'"').replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g,'$1"$2":').replace(/,\s*}/g,'}');return JSON.parse(j)}
+function parseFbCfg(t){t=String(t||'');const i=t.indexOf('apiKey');if(i<0)throw new Error('no config');
+  const a=t.lastIndexOf('{',i),b=t.indexOf('}',i);if(a<0||b<0)throw new Error('no config');const raw=t.slice(a,b+1);
+  try{return JSON.parse(raw)}catch{}
+  const j=raw.replace(/\/\/.*$/gm,'').replace(/'/g,'"').replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g,'$1"$2":').replace(/,\s*}/g,'}');return JSON.parse(j)}
 const LS=k=>localStorage.getItem(k),LSset=(k,v)=>localStorage.setItem(k,v);
 const Store={mode:'local',db:null,fs:null,auth:null,
   async init(){
