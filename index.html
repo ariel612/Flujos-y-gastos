@@ -141,10 +141,27 @@ async function loadCfg(){
   S.cfg=await Store.get('config')||{suppliers:DEFAULT_SUP,commission:2,months:[]};
   S.cfg.commission??=2;S.cfg.months??=[];S.cfg.cats??=DEFAULT_CATS;
 }
-async function loadMonth(k){
+const hasAmounts=rows=>(rows||[]).some(r=>num(r.sueldo)||num(r.horas)||num(r.adelantos));
+/* Los gastos fijos (sueldos, créditos, arriendo…) se copian solos del mes anterior la primera vez que se abre un mes sin montos.
+   Se copian nombre, categoría, fecha y sueldo; los descuentos y adelantos arrancan en cero. Después cada mes se edita por separado. */
+async function seedFijos(k,d){
+  if(d.fijosInit)return false;
+  if(hasAmounts(d.final)){d.fijosInit=true;return false}
+  const prevs=[...S.cfg.months].filter(m=>m<k).sort().reverse();
+  for(const pk of prevs){
+    const pd=S.months[pk]||await Store.get('m:'+pk);
+    if(pd&&hasAmounts(pd.final)){
+      d.final=pd.final.map(r=>({id:uid(),nombre:r.nombre,fecha:r.fecha||'',sueldo:num(r.sueldo),horas:0,adelantos:0,cat:catOf(r),dl:[],al:[]}));
+      d.fijosInit=true;return true}
+  }
+  return false;
+}
+async function loadMonth(k,noSeed){
   const d=await Store.get('m:'+k)||blankMonth();
   d.compras??={};d.ventas??={};d.pya??={};d.rep??={};d.final??=[];
-  S.months[k]=d;return d;
+  S.months[k]=d;
+  if(!noSeed&&await seedFijos(k,d))await saveMonth(k);
+  return d;
 }
 async function saveMonth(k){
   await Store.set('m:'+k,S.months[k]);
@@ -303,14 +320,17 @@ function vFinal(){
   ${cell(r,i,'horas','dl')}${cell(r,i,'adelantos','al')}
   <td><b>${CLP(num(r.sueldo)-num(r.adelantos))}</b></td><td><button class="btn red" data-del="${i}" style="padding:4px 9px">✕</button></td></tr>`).join('')}</tbody>
   <tfoot><tr><td>TOTAL GASTOS FIJOS</td><td></td><td></td><td>${CLP(tS)}</td><td>${CLP(tH)}</td><td>${CLP(tA)}</td><td>${CLP(tS-tA)}</td><td></td></tr></tfoot></table></div>
-  <div class="row" style="margin-top:10px"><button class="btn" id="addr">+ Agregar fila</button></div>
-  <p class="note">Toca un monto de Descuentos o Adelantos para desglosarlo y agregar comentarios (💬). El saldo por pagar es sueldo − adelantos, igual que en tu planilla. El total de adelantos es el "Abonado" de General. Los colores se editan en Ajustes → Categorías.</p>`;
+  <div class="row" style="margin-top:10px"><button class="btn" id="addr">+ Agregar fila</button><button class="btn sec" id="cp">↻ Copiar filas del mes anterior</button></div>
+  <p class="note">Toca un monto de Descuentos o Adelantos para desglosarlo y agregar comentarios (💬). Al abrir un mes nuevo, los sueldos y gastos fijos del mes anterior se copian solos (sin adelantos ni descuentos); después cada mes se edita por separado. El saldo por pagar es sueldo − adelantos, igual que en tu planilla. El total de adelantos es el "Abonado" de General. Los colores se editan en Ajustes → Categorías.</p>`;
   document.querySelectorAll('input[data-i]').forEach(i=>i.onchange=async()=>{const f=i.dataset.f;rows[i.dataset.i][f]=f==='sueldo'?num(i.value):i.value;await saveMonth(k);vFinal()});
   document.querySelectorAll('select[data-cat]').forEach(sl=>sl.onchange=async()=>{rows[sl.dataset.i].cat=sl.value;await saveMonth(k);vFinal()});
   document.querySelectorAll('td.cell[data-i]').forEach(td=>td.onclick=()=>{const r=rows[td.dataset.i],f=td.dataset.f,lk=f==='horas'?'dl':'al';
     const start=r[lk]?.length?r[lk]:(num(r[f])?[{id:uid(),m:num(r[f]),n:''}]:[]);
     itemsModal(`${f==='horas'?'Descuentos':'Adelantos'} · ${r.nombre||'fila'}`,start,async list=>{r[lk]=list;r[f]=list.reduce((a,e)=>a+num(e.m),0);await saveMonth(k);vFinal()})});
   document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(confirm('¿Eliminar esta fila?')){rows.splice(+b.dataset.del,1);await saveMonth(k);vFinal()}});
+  $('#cp').onclick=async()=>{if(!confirm('Esto reemplaza las filas de este mes por las del mes anterior (nombres, categorías, fechas y sueldos; sin adelantos ni descuentos). ¿Continuar?'))return;
+    const d=S.months[k],keep=d.final;d.fijosInit=false;d.final=[];
+    if(await seedFijos(k,d)){await saveMonth(k)}else{d.final=keep;alert('No encontré un mes anterior con montos para copiar.')}vFinal()};
   $('#addr').onclick=async()=>{rows.push({id:uid(),nombre:'',fecha:'',sueldo:0,horas:0,adelantos:0});await saveMonth(k);vFinal()};
 }
 
@@ -318,7 +338,7 @@ function vFinal(){
 async function vResumen(){
   $('#main').innerHTML='<p><span class="spin"></span>Cargando meses…</p>';
   const ks=[...new Set([...S.cfg.months,S.month])].sort().reverse();
-  for(const k of ks)if(!S.months[k])await loadMonth(k);
+  for(const k of ks)if(!S.months[k])await loadMonth(k,true);
   $('#main').innerHTML=`<div class="tw"><table><thead><tr><th>Mes</th><th>Ingresos</th><th>Ing. desc. com.</th><th>Gastos</th><th>Margen</th><th>% Gastos</th><th>Abonado</th><th>Cta Cte</th></tr></thead><tbody>
   ${ks.map(k=>{const r=resumen(k);return`<tr><td style="text-transform:capitalize">${mLabel(k)}</td><td>${CLP(r.ing)}</td><td>${CLP(r.com)}</td><td class="neg">${CLP(-r.gas)}</td><td>${CLP(r.mar)}</td><td>${r.pct.toFixed(1).replace('.',',')}%</td><td>${CLP(r.ab)}</td><td class="${r.cta<0?'neg':''}">${CLP(r.cta)}</td></tr>`}).join('')}</tbody></table></div>`;
 }
@@ -372,7 +392,7 @@ function vAjustes(){
     if(!confirm('Esto reemplaza los meses que vienen en el respaldo. ¿Continuar?'))return;
     S.cfg.suppliers=j.cfg?.suppliers||j.suppliers||S.cfg.suppliers;if(j.cfg?.commission!=null)S.cfg.commission=j.cfg.commission;
     for(const[k,md]of Object.entries(j.months)){S.months[k]=md;await saveMonth(k)}await saveCfg();alert('Respaldo importado: '+Object.keys(j.months).length+' meses');render()}catch(err){alert('Error: '+err.message)}};
-  $('#ex').onclick=async()=>{for(const k of S.cfg.months)if(!S.months[k])await loadMonth(k);
+  $('#ex').onclick=async()=>{for(const k of S.cfg.months)if(!S.months[k])await loadMonth(k,true);
     const blob=new Blob([JSON.stringify({cfg:S.cfg,months:S.months},null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='gratinata-finanzas-respaldo.json';a.click()};
 }
 
