@@ -218,7 +218,7 @@ function monthOptions(){
   const now=new Date();for(let i=-1;i<=1;i++){const d=new Date(now.getFullYear(),now.getMonth()+i,1);set.add(mKey(d.getFullYear(),d.getMonth()+1))}
   return[...set].sort();
 }
-async function gotoMonth(k){S.month=k;if(!S.months[k])await loadMonth(k);render()}
+async function gotoMonth(k){S.month=k;S.range=null;if(!S.months[k])await loadMonth(k);render()}
 function shiftMonth(n){const[y,m]=S.month.split('-').map(Number);const d=new Date(y,m-1+n,1);gotoMonth(mKey(d.getFullYear(),d.getMonth()+1))}
 function render(){
   const tabs=[['compras','Compras'],['general','General'],['final','Sueldos y gastos fijos'],['resumen','Resumen'],['ajustes','Ajustes']];
@@ -270,9 +270,51 @@ function setEntries(k,iso,sup,list){
   if(list.length)c[iso][sup]=list;else{delete c[iso][sup];if(!Object.keys(c[iso]).length)delete c[iso]}
 }
 
+/* ============ calculadora por rango de fechas ============ */
+const isoLocal=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+function presetRange(p){const t=new Date(),y=t.getFullYear(),m=t.getMonth();let a=new Date(t),b=new Date(t);
+  if(p==='mes'){a=new Date(y,m,1);b=new Date(y,m+1,0)}
+  else if(p==='mesant'){a=new Date(y,m-1,1);b=new Date(y,m,0)}
+  else if(p==='7'){a.setDate(t.getDate()-6)}
+  else if(p==='30'){a.setDate(t.getDate()-29)}
+  else if(p==='sem'){const dw=(t.getDay()+6)%7;a.setDate(t.getDate()-dw);b=new Date(a);b.setDate(a.getDate()+6)}
+  else if(p==='anio'){a=new Date(y,0,1);b=new Date(y,11,31)}
+  return[isoLocal(a),isoLocal(b)]}
+function bindRange(){
+  const R=S.range;const go=()=>{R.from=$('#rf').value||R.from;R.to=$('#rt').value||R.to;R.sup=$('#rs').value;R.q=$('#rq').value;rangeCalc()};
+  ['#rf','#rt','#rs'].forEach(x=>$(x).onchange=go);$('#rq').oninput=()=>{clearTimeout(bindRange.t);bindRange.t=setTimeout(go,250)};
+  document.querySelectorAll('[data-pr]').forEach(b=>b.onclick=()=>{[R.from,R.to]=presetRange(b.dataset.pr);$('#rf').value=R.from;$('#rt').value=R.to;rangeCalc()});
+  rangeCalc();
+}
+async function rangeCalc(){
+  const R=S.range,box=$('#rgr');if(!box)return;
+  let from=R.from,to=R.to;if(from>to)[from,to]=[to,from];
+  const a=new Date(from+'T12:00:00'),z=new Date(to+'T12:00:00');
+  if((z-a)/864e5>1100){box.innerHTML='<p class="note">El rango máximo es de 3 años.</p>';return}
+  const keys=new Set();for(let x=new Date(a);x<=z;x.setDate(x.getDate()+1))keys.add(isoLocal(x).slice(0,7));
+  for(const k of keys)if(!S.months[k])await loadMonth(k,true);
+  if($('#rgr')!==box)return;
+  const q=norm(R.q),filt=!!(R.sup||q);let n=0,ven=0,py=0,rp=0,gas=0,nf=0,best=null;const bySup={},rows=[];
+  for(let x=new Date(a);x<=z;x.setDate(x.getDate()+1)){const iso=isoLocal(x),m=S.months[iso.slice(0,7)];n++;
+    const v=num(m.ventas[iso]);ven+=v;py+=num(m.pya[iso]);rp+=num(m.rep[iso]);if(v&&(!best||v>best.v))best={iso,v};
+    for(const[s2,list]of Object.entries(m.compras[iso]||{})){if(R.sup&&s2!==R.sup)continue;
+      for(const e of list){if(q&&!norm(s2+' '+(e.n||'')+' '+(e.f||'')).includes(q))continue;
+        const mm=num(e.m);gas+=mm;nf++;(bySup[s2]??={m:0,n:0});bySup[s2].m+=mm;bySup[s2].n++;rows.push({iso,s:s2,m:mm,n:e.n,f:e.f})}}}
+  const ing=ven-py-rp,com=ing*(1-S.cfg.commission/100),mar=com-gas;
+  const card=(l,v,cls='')=>`<div class="card"><small>${l}</small><b class="${cls}">${v}</b></div>`;
+  const sups=Object.entries(bySup).sort((x,y)=>y[1].m-x[1].m);rows.sort((x,y)=>x.iso<y.iso?-1:x.iso>y.iso?1:0);
+  box.innerHTML=`<p class="note" style="margin:4px 0 10px">${fmtD(from)} al ${fmtD(to)} · ${n} día${n===1?'':'s'}${filt?` · gastos filtrados${R.sup?' por '+esc(R.sup):''}${q?' · “'+esc(R.q)+'”':''}`:''}</p>
+  <div class="cards">${card('Ventas',CLP(ven))}${py?card('Pedidos Ya',CLP(-py),'neg'):''}${rp?card('Repartos local',CLP(-rp),'neg'):''}${card('Ingresos',CLP(ing))}${card(`Ing. desc. comisión (${S.cfg.commission}%)`,CLP(com))}
+  ${card(filt?'Gastos (filtrados)':'Gastos',CLP(-gas),'neg')}${filt?'':card('Margen',CLP(mar),mar<0?'neg':'pos')}${card('% Gastos / ingresos',(ing?gas/ing*100:0).toFixed(1).replace('.',',')+'%')}
+  ${card('Promedio diario ingresos',CLP(ing/n))}${card('Promedio diario gastos',CLP(-gas/n),'neg')}${card('N° de facturas',nf)}${best?card('Mejor día de ventas',`${fmtD(best.iso).slice(0,5)} · ${CLP(best.v)}`):''}</div>
+  ${sups.length?`<div class="g2"><div class="tw" style="max-height:320px"><table><thead><tr><th>Proveedor</th><th>Total</th><th>% del gasto</th><th>Fact.</th></tr></thead><tbody>${sups.map(([s2,o])=>`<tr><td>${esc(s2)}</td><td>${CLP(o.m)}</td><td>${(gas?o.m/gas*100:0).toFixed(1).replace('.',',')}%</td><td>${o.n}</td></tr>`).join('')}</tbody></table></div>
+  <div class="tw" style="max-height:320px"><table><thead><tr><th>Fecha</th><th>Proveedor</th><th>Monto</th><th>Nota / folio</th></tr></thead><tbody>${rows.slice(0,400).map(r=>`<tr><td>${fmtD(r.iso).slice(0,5)}/${r.iso.slice(2,4)}</td><td style="text-align:left">${esc(r.s)}</td><td>${CLP(r.m)}</td><td style="text-align:left;white-space:normal;min-width:140px">${esc([r.n,r.f?'folio '+r.f:''].filter(Boolean).join(' · '))}</td></tr>`).join('')}</tbody></table></div></div>`:'<p class="note">No hay gastos que coincidan en este rango.</p>'}`;
+}
+
 /* ============ vista: general ============ */
 function vGeneral(){
-  const k=S.month,r=resumen(k),days=daysOf(k),ventas=S.months[k].ventas;
+  const k=S.month;if(!S.range)S.range={from:k+'-01',to:daysOf(k)[daysOf(k).length-1],sup:'',q:''};
+  const r=resumen(k),days=daysOf(k),ventas=S.months[k].ventas;
   const weeks={};days.forEach(d=>{const w=weekOf(d);weeks[w]??={ing:0,gas:0};weeks[w].ing+=num(ventas[d])-num(S.months[k].pya[d])-num(S.months[k].rep[d]);weeks[w].gas+=daySum(k,d)});
   $('#main').innerHTML=`<div class="cards">
   <div class="card"><small>Ingresos (ventas − Pedidos Ya − repartos)</small><b>${CLP(r.ing)}</b></div>
@@ -282,11 +324,18 @@ function vGeneral(){
   <div class="card"><small>% Gastos / ingresos</small><b>${r.pct.toFixed(1).replace('.',',')}%</b></div>
   <div class="card"><small>Abonado (adelantos en Sueldos)</small><b>${CLP(r.ab)}</b></div>
   <div class="card"><small>Cta Cte (margen − abonado)</small><b class="${r.cta<0?'neg':''}">${CLP(r.cta)}</b></div></div>
+  <div class="card" id="rgc" style="margin-bottom:12px"><h3 style="margin:0 0 10px">🔎 Calculadora por rango de fechas</h3>
+  <div class="row"><div><label>Desde</label><input type="date" id="rf" value="${S.range.from}"></div><div><label>Hasta</label><input type="date" id="rt" value="${S.range.to}"></div></div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${[['sem','Esta semana'],['7','Últimos 7 días'],['30','Últimos 30 días'],['mes','Este mes'],['mesant','Mes anterior'],['anio','Este año']].map(([k2,l])=>`<button class="btn sec" data-pr="${k2}" style="padding:5px 11px;font-size:12px">${l}</button>`).join('')}</div>
+  <div class="row"><div><label>Proveedor (solo gastos)</label><select class="f" id="rs"><option value="">Todos</option>${S.cfg.suppliers.map(x=>`<option ${x===S.range.sup?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
+  <div><label>Buscar en notas o folio (solo gastos)</label><input type="text" id="rq" value="${esc(S.range.q)}" placeholder="ej: supermercado, queso, 4521"></div></div>
+  <div id="rgr"><span class="spin"></span>Calculando…</div></div>
   <div class="g2"><div class="tw"><table><thead><tr><th>Fecha</th><th>Ventas</th><th>Pedidos Ya</th><th>Repartos local</th><th>Compras</th><th>Día</th><th>Sem</th></tr></thead><tbody>
   ${days.map(d=>{const c=daySum(k,d);return`<tr class="d${dow(d)}"><td>${fmtD(d).slice(0,5)}/${d.slice(2,4)}</td><td><input type="number" data-d="${d}" data-m="ventas" value="${ventas[d]||''}" placeholder="0"></td><td><input type="number" data-d="${d}" data-m="pya" value="${S.months[k].pya[d]||''}"></td><td><input type="number" data-d="${d}" data-m="rep" value="${S.months[k].rep[d]||''}"></td><td class="${c?'neg':''}">${c?CLP(-c):'0'}</td><td>${DIAS[dow(d)]}</td><td>${weekOf(d)}</td></tr>`}).join('')}</tbody></table></div>
   <div class="tw" style="max-height:none;align-self:start"><table><thead><tr><th>Semana</th><th>Ingresos</th><th>Gastos (compras)</th><th>Margen</th></tr></thead><tbody>
   ${Object.entries(weeks).map(([w,x])=>`<tr><td>${w}</td><td>${CLP(x.ing)}</td><td class="neg">${CLP(-x.gas)}</td><td>${CLP(x.ing-x.gas)}</td></tr>`).join('')}</tbody></table></div></div>`;
   const re=()=>{vGeneral()};
+  bindRange();
   document.querySelectorAll('input[data-d]').forEach(i=>i.onchange=async()=>{const v=num(i.value),o=S.months[k][i.dataset.m];if(v)o[i.dataset.d]=v;else delete o[i.dataset.d];await saveMonth(k);re()});
 }
 
