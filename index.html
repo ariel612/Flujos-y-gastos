@@ -375,8 +375,18 @@ function itemsModal(title,start,onSave){
   $('#add',sh).onclick=()=>{list.push({id:uid(),m:0,n:''});draw()};$('#cn',sh).onclick=()=>o.remove();
   $('#sv',sh).onclick=()=>{o.remove();onSave(list.filter(e=>num(e.m)>0||e.n))};};draw();
 }
+/* agrupa por categoría (orden de Ajustes) y copia filas nuevas a los meses siguientes */
+const sortFinal=rows=>{const ix=r=>{const i=S.cfg.cats.findIndex(c=>c.id===catOf(r));return i<0?999:i};
+  const o=rows.map((r,i)=>[r,i]).sort((a,b)=>ix(a[0])-ix(b[0])||a[1]-b[1]);o.forEach((x,i)=>rows[i]=x[0])};
+async function propagateRow(k,r){
+  if(!norm(r.nombre))return;
+  for(const mk of [...S.cfg.months].filter(m=>m>k).sort()){
+    const d=S.months[mk]||await Store.get('m:'+mk);if(!d||!hasAmounts(d.final))continue;
+    if(d.final.some(x=>norm(x.nombre)===norm(r.nombre)))continue;
+    d.final.push({id:uid(),nombre:r.nombre,fecha:'',sueldo:num(r.sueldo),horas:0,adelantos:0,cat:catOf(r),dl:[],al:[]});sortFinal(d.final);
+    S.months[mk]=d;await saveMonth(mk)}}
 function vFinal(){
-  const k=S.month,rows=S.months[k].final;
+  const k=S.month,rows=S.months[k].final;sortFinal(rows);
   const tS=rows.reduce((a,r)=>a+num(r.sueldo),0),tH=rows.reduce((a,r)=>a+num(r.horas),0),tA=rows.reduce((a,r)=>a+num(r.adelantos),0);
   const byCat={};rows.forEach(r=>{const c=catOf(r);byCat[c]=(byCat[c]||0)+num(r.sueldo)});
   const chips=S.cfg.cats.filter(c=>byCat[c.id]).map(c=>`<span style="background:${c.color};border-radius:20px;padding:5px 12px;font-weight:600;font-size:13px;border:1px solid #0001">${esc(c.nombre)}: ${CLP(byCat[c.id])}</span>`).join('');
@@ -392,8 +402,8 @@ function vFinal(){
   <tfoot><tr><td>TOTAL GASTOS FIJOS</td><td></td><td>${CLP(tS)}</td><td>${CLP(tH)}</td><td>${CLP(tA)}</td><td>${CLP(tS-tA)}</td><td></td></tr></tfoot></table></div>
   <div class="row" style="margin-top:10px"><button class="btn" id="addr">+ Agregar fila</button><button class="btn sec" id="cp">↻ Copiar filas del mes anterior</button></div>
   <p class="note">Toca un monto de Descuentos o Adelantos para desglosarlo y agregar comentarios (💬). Al abrir un mes nuevo, los sueldos y gastos fijos del mes anterior se copian solos (sin adelantos ni descuentos); después cada mes se edita por separado. El saldo por pagar es sueldo − adelantos, igual que en tu planilla. El total de adelantos es el "Abonado" de General. Los colores se editan en Ajustes → Categorías.</p>`;
-  document.querySelectorAll('input[data-i]').forEach(i=>i.onchange=async()=>{const f=i.dataset.f;rows[i.dataset.i][f]=f==='sueldo'?num(i.value):i.value;await saveMonth(k);vFinal()});
-  document.querySelectorAll('select[data-cat]').forEach(sl=>sl.onchange=async()=>{rows[sl.dataset.i].cat=sl.value;await saveMonth(k);vFinal()});
+  document.querySelectorAll('input[data-i]').forEach(i=>i.onchange=async()=>{const f=i.dataset.f;rows[i.dataset.i][f]=f==='sueldo'?num(i.value):i.value;const r0=rows[i.dataset.i];sortFinal(rows);await saveMonth(k);await propagateRow(k,r0);vFinal()});
+  document.querySelectorAll('select[data-cat]').forEach(sl=>sl.onchange=async()=>{const r0=rows[sl.dataset.i];r0.cat=sl.value;sortFinal(rows);await saveMonth(k);await propagateRow(k,r0);vFinal()});
   document.querySelectorAll('td.cell[data-i]').forEach(td=>td.onclick=()=>{const r=rows[td.dataset.i],f=td.dataset.f,lk=f==='horas'?'dl':'al';
     const start=r[lk]?.length?r[lk]:(num(r[f])?[{id:uid(),m:num(r[f]),n:''}]:[]);
     itemsModal(`${f==='horas'?'Descuentos':'Adelantos'} · ${r.nombre||'fila'}`,start,async list=>{r[lk]=list;r[f]=list.reduce((a,e)=>a+num(e.m),0);await saveMonth(k);vFinal()})});
