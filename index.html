@@ -39,6 +39,11 @@ th.tot{position:sticky;left:92px;z-index:6}
 td.cell{cursor:pointer;min-width:84px}
 td.cell:hover{outline:2px solid var(--navy2);outline-offset:-2px}
 td.cell i{font-style:normal;color:#e08a00;font-size:9px;vertical-align:top;margin-left:2px}
+body.fit{overflow:hidden}
+main.fit{display:flex;flex-direction:column;height:calc(100vh - var(--hh,110px));height:calc(100dvh - var(--hh,110px));padding-bottom:72px;overflow:hidden}
+main.fit>*{flex:none}
+main.fit>.tw{flex:1 1 auto;min-height:0;max-height:none}
+main.fit .note{margin:6px 0 0;font-size:11px}
 tfoot td{position:sticky;bottom:0;background:#e8edf8;font-weight:700;z-index:4}
 tfoot td:first-child,tfoot td.tot{z-index:6;background:#e8edf8}
 .d0{background:#f6dde5}.d1{background:#fdf3cf}.d2{background:#dff0d8}.d3{background:#fdf3cf}.d4{background:#fff}.d5{background:#e4e0f2}.d6{background:#f6dde5}
@@ -233,7 +238,24 @@ function render(){
   $('#fab').onclick=()=>$('#cam').click();
   $('#cam').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)invoiceFlow(f)};
   const v={compras:vCompras,general:vGeneral,final:vFinal,resumen:vResumen,ajustes:vAjustes}[S.tab];v();
+  fitLayout();
 }
+/* ---- layout fijo y scroll que no salta ---- */
+function fitLayout(){
+  const h=document.querySelector('header'),m=$('#main');if(!h||!m)return;
+  document.documentElement.style.setProperty('--hh',h.offsetHeight+'px');
+  const fit=S.tab==='compras'||S.tab==='final';
+  m.classList.toggle('fit',fit);document.body.classList.toggle('fit',fit);
+}
+addEventListener('resize',fitLayout);
+const saveScr=()=>({y:window.scrollY,tw:[...document.querySelectorAll('.tw')].map(e=>[e.scrollTop,e.scrollLeft])});
+const restScr=s=>{document.querySelectorAll('.tw').forEach((e,i)=>{if(s.tw[i]){e.scrollTop=s.tw[i][0];e.scrollLeft=s.tw[i][1]}});window.scrollTo(0,s.y)};
+function keepScroll(fn){return function(...a){const s=saveScr();const r=fn.apply(this,a);
+  if(r&&r.then)return r.then(x=>{fitLayout();restScr(s);return x});fitLayout();restScr(s);return r}}
+(function(){const r0=render;let last='';
+  render=function(){const key=S.tab+'|'+S.month,s=saveScr();r0();fitLayout();if(key===last)restScr(s);last=key};
+  vCompras=keepScroll(vCompras);vGeneral=keepScroll(vGeneral);vFinal=keepScroll(vFinal);vResumen=keepScroll(vResumen);vAjustes=keepScroll(vAjustes);
+})();
 
 /* ============ vista: compras (grilla proveedor x día) ============ */
 function vCompras(){
@@ -361,14 +383,13 @@ function vFinal(){
   const cell=(r,i,f,lk)=>{const list=r[lk]||[];const notes=list.filter(e=>e.n).map(e=>(e.m?CLP(e.m)+': ':'')+e.n).join('\n');const v=num(r[f]);
     return`<td class="cell" data-i="${i}" data-f="${f}" title="${esc(notes)}">${v?CLP(v):'<span class="note">+</span>'}${notes?' 💬':''}</td>`};
   $('#main').innerHTML=`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">${chips}</div>
-  <div class="tw"><table><thead><tr><th style="min-width:210px">Nombre / concepto</th><th>Categoría</th><th>Fecha</th><th>Sueldo líquido</th><th>Descuentos</th><th>Adelantos</th><th>Saldo por pagar</th><th></th></tr></thead><tbody>
+  <div class="tw"><table><thead><tr><th style="min-width:210px">Nombre / concepto</th><th>Categoría</th><th>Sueldo líquido</th><th>Descuentos</th><th>Adelantos</th><th>Saldo por pagar</th><th></th></tr></thead><tbody>
   ${rows.map((r,i)=>`<tr style="background:${catById(catOf(r)).color}"><td class="tl"><input type="text" data-i="${i}" data-f="nombre" value="${esc(r.nombre)}" style="text-align:left;font-weight:600"></td>
   <td><select class="f" data-i="${i}" data-cat="1" style="padding:4px;min-width:130px">${S.cfg.cats.map(c=>`<option value="${c.id}" ${c.id===catOf(r)?'selected':''}>${esc(c.nombre)}</option>`).join('')}</select></td>
-  <td><input type="text" data-i="${i}" data-f="fecha" value="${esc(r.fecha)}" style="min-width:50px;width:60px"></td>
   <td><input type="number" data-i="${i}" data-f="sueldo" value="${r.sueldo||''}"></td>
   ${cell(r,i,'horas','dl')}${cell(r,i,'adelantos','al')}
   <td><b>${CLP(num(r.sueldo)-num(r.adelantos))}</b></td><td><button class="btn red" data-del="${i}" style="padding:4px 9px">✕</button></td></tr>`).join('')}</tbody>
-  <tfoot><tr><td>TOTAL GASTOS FIJOS</td><td></td><td></td><td>${CLP(tS)}</td><td>${CLP(tH)}</td><td>${CLP(tA)}</td><td>${CLP(tS-tA)}</td><td></td></tr></tfoot></table></div>
+  <tfoot><tr><td>TOTAL GASTOS FIJOS</td><td></td><td>${CLP(tS)}</td><td>${CLP(tH)}</td><td>${CLP(tA)}</td><td>${CLP(tS-tA)}</td><td></td></tr></tfoot></table></div>
   <div class="row" style="margin-top:10px"><button class="btn" id="addr">+ Agregar fila</button><button class="btn sec" id="cp">↻ Copiar filas del mes anterior</button></div>
   <p class="note">Toca un monto de Descuentos o Adelantos para desglosarlo y agregar comentarios (💬). Al abrir un mes nuevo, los sueldos y gastos fijos del mes anterior se copian solos (sin adelantos ni descuentos); después cada mes se edita por separado. El saldo por pagar es sueldo − adelantos, igual que en tu planilla. El total de adelantos es el "Abonado" de General. Los colores se editan en Ajustes → Categorías.</p>`;
   document.querySelectorAll('input[data-i]').forEach(i=>i.onchange=async()=>{const f=i.dataset.f;rows[i.dataset.i][f]=f==='sueldo'?num(i.value):i.value;await saveMonth(k);vFinal()});
