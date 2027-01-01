@@ -337,6 +337,13 @@ async function rangeCalc(){
 function vGeneral(){
   const k=S.month;if(!S.range)S.range={from:k+'-01',to:daysOf(k)[daysOf(k).length-1],sup:'',q:''};
   const r=resumen(k),days=daysOf(k),ventas=S.months[k].ventas;
+  const yr=+k.slice(0,4),pk=(yr-1)+k.slice(4),pmo=S.months[pk];
+  if(!pmo){S._pyTried??={};if(!S._pyTried[pk]){S._pyTried[pk]=1;loadMonth(pk,true).then(()=>{if(S.tab==='general'&&S.month===k)vGeneral()})}}
+  const pv=d=>pmo?num(pmo.ventas[(yr-1)+d.slice(4)]):0;
+  const lastD=[...days].reverse().find(d=>num(ventas[d]))||null;
+  const accC=lastD?days.filter(d=>d<=lastD).reduce((a,d)=>a+num(ventas[d]),0):0,accP=lastD?days.filter(d=>d<=lastD).reduce((a,d)=>a+pv(d),0):0;
+  const totC=days.reduce((a,d)=>a+num(ventas[d]),0),totP=days.reduce((a,d)=>a+pv(d),0);
+  const pct=(a,b)=>b?((a-b)/b*100>=0?'+':'')+((a-b)/b*100).toFixed(1).replace('.',',')+'%':'';
   const weeks={};days.forEach(d=>{const w=weekOf(d);weeks[w]??={ing:0,gas:0};weeks[w].ing+=num(ventas[d])-num(S.months[k].pya[d])-num(S.months[k].rep[d]);weeks[w].gas+=daySum(k,d)});
   $('#main').innerHTML=`<div class="cards">
   <div class="card"><small>Ingresos (ventas − Pedidos Ya − repartos)</small><b>${CLP(r.ing)}</b></div>
@@ -346,16 +353,18 @@ function vGeneral(){
   <div class="card"><small>% Gastos / ingresos</small><b>${r.pct.toFixed(1).replace('.',',')}%</b></div>
   <div class="card"><small>Abonado (adelantos en Sueldos)</small><b>${CLP(r.ab)}</b></div>
   <div class="card"><small>Cta Cte (margen − abonado)</small><b class="${r.cta<0?'neg':''}">${CLP(r.cta)}</b></div></div>
-  <div class="card" id="rgc" style="margin-bottom:12px"><h3 style="margin:0 0 10px">🔎 Calculadora por rango de fechas</h3>
+  ${pmo&&totP?`<div class="cards"><div class="card"><small>Ventas ${yr} (mes)</small><b>${CLP(totC)}</b></div><div class="card"><small>Ventas ${yr-1} (mismo mes)</small><b>${CLP(totP)}</b></div>
+  <div class="card"><small>${lastD?'Acumulado al '+fmtD(lastD).slice(0,5)+': '+yr+' vs '+(yr-1):'Acumulado'}</small><b class="${accC-accP<0?'neg':'pos'}">${CLP(accC-accP)}</b> <span class="note">${pct(accC,accP)}</span></div></div>`:''}
+  <div class="g2"><div class="tw"><table><thead><tr><th>Fecha</th><th>Ventas</th>${pmo?`<th>Ventas ${yr-1}</th><th>Dif.</th>`:''}<th>Repartos local</th><th>Compras</th><th>Día</th><th>Sem</th></tr></thead><tbody>
+  ${days.map(d=>{const c=daySum(k,d);return`<tr class="d${dow(d)}"><td>${fmtD(d).slice(0,5)}/${d.slice(2,4)}</td><td><input type="number" data-d="${d}" data-m="ventas" value="${ventas[d]||''}" placeholder="0"></td>${pmo?`<td style="color:var(--mut)">${pv(d)?CLP(pv(d)):''}</td><td class="${num(ventas[d])-pv(d)<0?'neg':'pos'}">${num(ventas[d])?CLP(num(ventas[d])-pv(d)):''}</td>`:''}<td><input type="number" data-d="${d}" data-m="rep" value="${S.months[k].rep[d]||''}"></td><td class="${c?'neg':''}">${c?CLP(-c):'0'}</td><td>${DIAS[dow(d)]}</td><td>${weekOf(d)}</td></tr>`}).join('')}</tbody></table></div>
+  <div class="tw" style="max-height:none;align-self:start"><table><thead><tr><th>Semana</th><th>Ingresos</th><th>Gastos (compras)</th><th>Margen</th></tr></thead><tbody>
+  ${Object.entries(weeks).map(([w,x])=>`<tr><td>${w}</td><td>${CLP(x.ing)}</td><td class="neg">${CLP(-x.gas)}</td><td>${CLP(x.ing-x.gas)}</td></tr>`).join('')}</tbody></table></div></div>
+  <div class="card" id="rgc" style="margin-top:12px"><h3 style="margin:0 0 10px">🔎 Calculadora por rango de fechas</h3>
   <div class="row"><div><label>Desde</label><input type="date" id="rf" value="${S.range.from}"></div><div><label>Hasta</label><input type="date" id="rt" value="${S.range.to}"></div></div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${[['sem','Esta semana'],['7','Últimos 7 días'],['30','Últimos 30 días'],['mes','Este mes'],['mesant','Mes anterior'],['anio','Este año']].map(([k2,l])=>`<button class="btn sec" data-pr="${k2}" style="padding:5px 11px;font-size:12px">${l}</button>`).join('')}</div>
   <div class="row"><div><label>Proveedor (solo gastos)</label><select class="f" id="rs"><option value="">Todos</option>${S.cfg.suppliers.map(x=>`<option ${x===S.range.sup?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
   <div><label>Buscar en notas o folio (solo gastos)</label><input type="text" id="rq" value="${esc(S.range.q)}" placeholder="ej: supermercado, queso, 4521"></div></div>
-  <div id="rgr"><span class="spin"></span>Calculando…</div></div>
-  <div class="g2"><div class="tw"><table><thead><tr><th>Fecha</th><th>Ventas</th><th>Pedidos Ya</th><th>Repartos local</th><th>Compras</th><th>Día</th><th>Sem</th></tr></thead><tbody>
-  ${days.map(d=>{const c=daySum(k,d);return`<tr class="d${dow(d)}"><td>${fmtD(d).slice(0,5)}/${d.slice(2,4)}</td><td><input type="number" data-d="${d}" data-m="ventas" value="${ventas[d]||''}" placeholder="0"></td><td><input type="number" data-d="${d}" data-m="pya" value="${S.months[k].pya[d]||''}"></td><td><input type="number" data-d="${d}" data-m="rep" value="${S.months[k].rep[d]||''}"></td><td class="${c?'neg':''}">${c?CLP(-c):'0'}</td><td>${DIAS[dow(d)]}</td><td>${weekOf(d)}</td></tr>`}).join('')}</tbody></table></div>
-  <div class="tw" style="max-height:none;align-self:start"><table><thead><tr><th>Semana</th><th>Ingresos</th><th>Gastos (compras)</th><th>Margen</th></tr></thead><tbody>
-  ${Object.entries(weeks).map(([w,x])=>`<tr><td>${w}</td><td>${CLP(x.ing)}</td><td class="neg">${CLP(-x.gas)}</td><td>${CLP(x.ing-x.gas)}</td></tr>`).join('')}</tbody></table></div></div>`;
+  <div id="rgr"><span class="spin"></span>Calculando…</div></div>`;
   const re=()=>{vGeneral()};
   bindRange();
   document.querySelectorAll('input[data-d]').forEach(i=>i.onchange=async()=>{const v=num(i.value),o=S.months[k][i.dataset.m];if(v)o[i.dataset.d]=v;else delete o[i.dataset.d];await saveMonth(k);re()});
