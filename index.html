@@ -455,7 +455,8 @@ function vAjustes(){
   <div class="row" style="margin-top:8px"><button class="btn" id="sf">Guardar y recargar</button>${Store.mode==='firebase'?'<button class="btn sec" id="lo">Cerrar sesión</button>':''}</div>
   ${Store.mode==='firebase'?'<div class="row"><button class="btn sec" id="lk">🔗 Copiar enlace para conectar otro dispositivo</button></div><div class="row"><button class="btn" id="up">⬆ Subir datos de este dispositivo a Firebase</button></div><div id="upr" class="note"></div>':''}
   <div class="row"><button class="btn sec" id="ex">⬇ Exportar respaldo (JSON)</button></div>
-  <div class="row"><div><label>Importar respaldo (JSON)</label><input type="file" id="bf" accept=".json"></div></div></div></div></div>`;
+  <div class="row"><div><label>Importar respaldo (JSON)</label><input type="file" id="bf" accept=".json"></div></div>
+  <div class="row"><div><label>Cargar ventas por día desde Fudo (JSON) · solo llena días vacíos, no pisa lo ya ingresado</label><input type="file" id="bv" accept=".json"></div></div></div></div></div>`;
   document.querySelectorAll('[data-si]').forEach(i=>i.onchange=async()=>{const old=S.cfg.suppliers[i.dataset.si],nu=i.value.trim().toUpperCase();if(!nu)return;
     if(nu!==old){for(const k of Object.keys(S.months))for(const d of Object.values(S.months[k].compras)){if(d[old]){d[nu]=(d[nu]||[]).concat(d[old]);delete d[old]}}for(const k of Object.keys(S.months))await saveMonth(k)}
     (S.cfg.aliases||[]).forEach(a=>{if(a.s===old)a.s=nu});S.cfg.suppliers[i.dataset.si]=nu;await saveCfg()});
@@ -477,6 +478,14 @@ function vAjustes(){
     $('#upr').innerHTML='<span class="spin"></span>Subiendo…';
     try{for(const k of ks){await Store.set(k.slice(3),JSON.parse(localStorage.getItem(k)));n++}$('#upr').innerHTML=`<span class="pos">✔ ${n} elementos subidos a Firebase.</span>`;S.months={};await loadCfg()}catch(e){$('#upr').innerHTML=`<span class="neg">Error: ${esc(e.message)}</span>`}};
   if($('#lo'))$('#lo').onclick=async()=>{await Store.auth.signOut(Store.authI);location.reload()};
+  $('#bv').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+    try{const j=JSON.parse(await f.text());if(!j.ventas||typeof j.ventas!=='object')throw new Error('Archivo no válido');
+      const byM={};for(const[d,v]of Object.entries(j.ventas)){if(!/^\d{4}-\d\d-\d\d$/.test(d)||!(num(v)>0))continue;(byM[d.slice(0,7)]??={})[d]=num(v)}
+      let nd=0,nm=0,sk=0;
+      for(const[mk,days]of Object.entries(byM)){const md=S.months[mk]||await loadMonth(mk,true);let ch=false;
+        for(const[d,v]of Object.entries(days)){if(num(md.ventas[d])>0){sk++;continue}md.ventas[d]=v;nd++;ch=true}
+        if(ch){await Store.set('m:'+mk,md);nm++}}
+      alert(`Listo: ${nd} días cargados en ${nm} meses. ${sk} días ya tenían venta y no se tocaron.`);render()}catch(err){alert('Error: '+err.message)}};
   $('#bf').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());if(!j.months)throw new Error('Archivo no válido');
     if(!confirm('Esto reemplaza los meses que vienen en el respaldo. ¿Continuar?'))return;
     S.cfg.suppliers=j.cfg?.suppliers||j.suppliers||S.cfg.suppliers;if(j.cfg?.commission!=null)S.cfg.commission=j.cfg.commission;
