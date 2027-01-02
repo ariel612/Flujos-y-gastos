@@ -230,13 +230,13 @@ function render(){
   $('#app').innerHTML=`<header><div class="top"><h1>🍕 Gratinata Finanzas</h1>
   <div class="mnav"><button id="pm">‹</button><select id="msel">${monthOptions().map(k=>`<option value="${k}" ${k===S.month?'selected':''}>${mLabel(k)}</option>`).join('')}</select><button id="nm">›</button></div></div>
   <nav>${tabs.map(([k,l])=>`<button data-t="${k}" class="${S.tab===k?'on':''}">${l}</button>`).join('')}</nav></header>
-  <main id="main"></main><button class="fab" id="fab">📷 Agregar factura</button>
-  <input type="file" id="cam" accept="image/*" capture="environment" class="hide">`;
+  <main id="main"></main><button class="fab" id="fab">🏦 Subir transferencias</button>
+  <input type="file" id="cam" accept="application/pdf,.pdf" class="hide">`;
   $('#pm').onclick=()=>shiftMonth(-1);$('#nm').onclick=()=>shiftMonth(1);
   $('#msel').onchange=e=>gotoMonth(e.target.value);
   document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;render()});
   $('#fab').onclick=()=>$('#cam').click();
-  $('#cam').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)invoiceFlow(f)};
+  $('#cam').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)transferFlow(f)};
   const v={compras:vCompras,general:vGeneral,final:vFinal,resumen:vResumen,ajustes:vAjustes}[S.tab];v();
   fitLayout();
 }
@@ -264,7 +264,7 @@ function vCompras(){
   $('#main').innerHTML=`<div class="tw"><table><thead><tr><th style="min-width:92px">Fecha</th><th class="tot" style="min-width:96px">Total</th>${sup.map(s=>`<th>${esc(s)}</th>`).join('')}</tr></thead>
   <tbody>${days.map(d=>{const t=daySum(k,d);return`<tr class="d${dow(d)}"><td>${fmtD(d).slice(0,5)}/${d.slice(2,4)}</td><td class="tot ${t?'neg':''}">${t?CLP(-t):'0'}</td>${sup.map(s=>{const e=entries(k,d,s);const v=cellSum(k,d,s);const ex=e.some(x=>x.n||x.p||x.f);return`<td class="cell" data-d="${d}" data-s="${esc(s)}">${v?CLP(v):''}${ex&&v?'<i>●</i>':''}</td>`}).join('')}</tr>`}).join('')}</tbody>
   <tfoot><tr><td>Total mes</td><td class="tot neg">${CLP(-colTot.reduce((a,b)=>a+b,0))}</td>${colTot.map(v=>`<td>${v?CLP(v):''}</td>`).join('')}</tr></tfoot></table></div>
-  <p class="note">Toca una celda para ver o editar las facturas de ese proveedor ese día. ● = tiene nota, folio o foto.</p>`;
+  <p class="note">Toca una celda para ver o editar los montos de ese proveedor ese día. ● = tiene nota, folio o foto.</p>`;
   document.querySelectorAll('td.cell').forEach(td=>td.onclick=()=>cellModal(td.dataset.d,td.dataset.s));
 }
 function modal(html){const o=document.createElement('div');o.className='ov';o.innerHTML=`<div class="sheet">${html}</div>`;o.onclick=e=>{if(e.target===o)o.remove()};document.body.appendChild(o);return o}
@@ -434,20 +434,20 @@ async function vResumen(){
 
 /* ============ ajustes ============ */
 function vAjustes(){
-  const key=LS('gf:akey')||'',model=LS('gf:model')||'claude-sonnet-5-5',fb=LS('gf:fbcfg')||'';
+  const fb=LS('gf:fbcfg')||'';
   $('#main').innerHTML=`<div class="g2">
   <div class="card"><h3 style="margin-top:0">Proveedores</h3><p class="note">Son las columnas de la grilla de compras. Para renombrar, edita el texto.</p>
   <div id="sl">${S.cfg.suppliers.map((s,i)=>`<div class="row"><input type="text" data-si="${i}" value="${esc(s)}"><div class="s"><button class="btn red" data-sd="${i}" style="padding:6px 10px">✕</button></div></div>`).join('')}</div>
   <div class="row"><input type="text" id="ns" placeholder="Nuevo proveedor"><div class="s"><button class="btn" id="nsb">Agregar</button></div></div>
-  <h3>Equivalencias de empresa</h3><p class="note">Se aprenden solas la primera vez que subes una factura: la razón social o RUT de la factura se asocia a la columna que elegiste.</p>
-  ${(S.cfg.aliases||[]).map((a,i)=>`<div class="row"><div style="font-size:13px">${esc(a.label)} → <b>${esc(a.s)}</b></div><div class="s"><button class="btn red" data-ad="${i}" style="padding:4px 9px">✕</button></div></div>`).join('')||'<p class="note">Aún no hay equivalencias.</p>'}</div>
+  <h3>Equivalencias de empresa</h3><p class="note">Se aprenden solas al subir transferencias: el nombre y RUT del destinatario se asocian a la columna que elegiste.</p>
+  ${(S.cfg.aliases||[]).map((a,i)=>`<div class="row"><div style="font-size:13px">${esc(a.label)} → <b>${esc(a.s)}</b></div><div class="s"><button class="btn red" data-ad="${i}" style="padding:4px 9px">✕</button></div></div>`).join('')||'<p class="note">Aún no hay equivalencias.</p>'}
+  <h3>No son compras</h3><p class="note">Destinatarios que marcaste como "No es compra". No se ingresan al subir transferencias.</p>
+  ${(S.cfg.noCompra||[]).map((a,i)=>`<div class="row"><div style="font-size:13px">${esc(a.label)}</div><div class="s"><button class="btn red" data-nc="${i}" style="padding:4px 9px">✕</button></div></div>`).join('')||'<p class="note">Ninguno todavía.</p>'}</div>
   <div><div class="card" style="margin-bottom:12px"><h3 style="margin-top:0">Categorías (colores de Sueldos y gastos fijos)</h3>
   ${S.cfg.cats.map((c,i)=>`<div class="row"><input type="color" data-cc="${i}" value="${c.color}" style="flex:0 0 46px;height:38px;border:1px solid var(--line);border-radius:8px;padding:2px"><input type="text" data-cn="${i}" value="${esc(c.nombre)}">${c.id!=='otros'?`<div class="s"><button class="btn red" data-cd="${i}" style="padding:6px 10px">✕</button></div>`:''}</div>`).join('')}
   <div class="row"><input type="text" id="ncn" placeholder="Nueva categoría"><div class="s"><button class="btn" id="ncb">Agregar</button></div></div></div>
-  <div class="card" style="margin-bottom:12px"><h3 style="margin-top:0">Lectura de facturas con IA</h3>
-  <label>API key de Anthropic (se guarda solo en este dispositivo)</label><input type="password" id="ak" value="${esc(key)}" placeholder="sk-ant-...">
-  <div style="height:8px"></div><label>Modelo</label><select class="f" id="md"><option value="claude-sonnet-5-5" ${model==='claude-sonnet-5-5'?'selected':''}>claude-sonnet-5-5 (más preciso)</option><option value="claude-haiku-5-5" ${model==='claude-haiku-5-5'?'selected':''}>claude-haiku-5-5 (más barato)</option></select>
-  <div style="height:8px"></div><label>Comisión de ventas (%)</label><input type="number" id="cm" step="0.1" value="${S.cfg.commission}"><div style="height:8px"></div><button class="btn" id="sa">Guardar</button></div>
+  <div class="card" style="margin-bottom:12px"><h3 style="margin-top:0">Ventas</h3>
+  <label>Comisión de ventas (%)</label><input type="number" id="cm" step="0.1" value="${S.cfg.commission}"><div style="height:8px"></div><button class="btn" id="sa">Guardar</button></div>
   <div class="card" style="margin-bottom:12px"><h3 style="margin-top:0">Importar tu planilla actual</h3><p class="note">Descarga el Google Sheet como .xlsx (Archivo → Descargar → Microsoft Excel) y elígelo aquí. Se importan las hojas “Detalle compras”, “general” y “final” de cada mes, con sus notas. Si un mes ya tiene datos, se reemplaza.</p>
   <input type="file" id="xf" accept=".xlsx,.xls"><div id="xr" class="note" style="margin-top:8px"></div></div>
   <div class="card"><h3 style="margin-top:0">Base de datos (Firebase)</h3><p class="note">Estado: <b>${Store.mode==='firebase'?'conectado a Firebase':'modo local (solo este dispositivo)'}</b>. Para sincronizar entre dispositivos pega aquí la configuración de tu app web de Firebase (JSON) y recarga.</p>
@@ -465,9 +465,10 @@ function vAjustes(){
   document.querySelectorAll('[data-cn]').forEach(i=>i.onchange=async()=>{const v=i.value.trim();if(v){S.cfg.cats[i.dataset.cn].nombre=v;await saveCfg()}});
   document.querySelectorAll('[data-cd]').forEach(b=>b.onclick=async()=>{if(confirm('¿Quitar esta categoría? Las filas que la usan pasan a "Otros".')){S.cfg.cats.splice(+b.dataset.cd,1);await saveCfg();vAjustes()}});
   $('#ncb').onclick=async()=>{const v=$('#ncn').value.trim();if(v){S.cfg.cats.splice(S.cfg.cats.length-1,0,{id:'c'+uid(),nombre:v,color:'#dddddd'});await saveCfg();vAjustes()}};
+  document.querySelectorAll('[data-nc]').forEach(b=>b.onclick=async()=>{S.cfg.noCompra.splice(+b.dataset.nc,1);await saveCfg();vAjustes()});
   document.querySelectorAll('[data-ad]').forEach(b=>b.onclick=async()=>{S.cfg.aliases.splice(+b.dataset.ad,1);await saveCfg();vAjustes()});
   $('#nsb').onclick=async()=>{const v=$('#ns').value.trim().toUpperCase();if(v&&!S.cfg.suppliers.includes(v)){S.cfg.suppliers.push(v);await saveCfg();vAjustes()}};
-  $('#sa').onclick=async()=>{LSset('gf:akey',$('#ak').value.trim());LSset('gf:model',$('#md').value);S.cfg.commission=num($('#cm').value);await saveCfg();alert('Guardado')};
+  $('#sa').onclick=async()=>{S.cfg.commission=num($('#cm').value);await saveCfg();alert('Guardado')};
   $('#xf').onchange=e=>e.target.files[0]&&importXlsx(e.target.files[0]);
   $('#sf').onclick=()=>{const v=$('#fb').value.trim();if(v){let c;try{c=parseFbCfg(v)}catch{alert('No pude leer la configuración. Pega el bloque firebaseConfig completo, con las llaves { }.');return}
     if(!c.apiKey||!c.projectId){alert('Falta apiKey o projectId en la configuración');return}LSset('gf:fbcfg',JSON.stringify(c))}else localStorage.removeItem('gf:fbcfg');location.reload()};
@@ -550,77 +551,96 @@ async function importXlsx(file){
 }
 
 /* ============ flujo de factura por foto ============ */
-function compress(file,max=1400,q=0.72){
-  return new Promise((res,rej)=>{const img=new Image();const u=URL.createObjectURL(file);
-    img.onload=()=>{const s=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);
-      c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',q))};
-    img.onerror=()=>rej(new Error('No pude leer la imagen'));img.src=u});
+/* ============ subir transferencias (comprobante PDF del Banco de Chile, se lee en el navegador, sin IA) ============ */
+const PDFJS='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/';
+function loadPdfJs(){
+  if(window.pdfjsLib)return Promise.resolve();
+  return new Promise((res,rej)=>{const t=document.createElement('script');t.src=PDFJS+'pdf.min.js';
+    t.onload=()=>{pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js';res()};
+    t.onerror=()=>{t.remove();rej(new Error('No pude cargar el lector de PDF. Revisa tu conexión.'))};document.head.appendChild(t)});
 }
-async function readInvoice(dataUrl){
-  const key=LS('gf:akey');if(!key)return{error:'Falta la API key en Ajustes. Completa los datos a mano.'};
-  const prompt=`Eres un asistente contable chileno. Lee esta factura, boleta o comprobante y responde SOLO con un JSON (sin texto extra) con estas claves:
-{"razon_social": string|null, "rut": string|null, "proveedor": string|null, "fecha": "YYYY-MM-DD"|null, "folio": string|null, "total": number|null, "descripcion": string|null}
-Reglas: "total" es el monto total a pagar con IVA, en pesos chilenos, sin puntos ni símbolos. "fecha" es la fecha de emisión. "proveedor" debe ser EXACTAMENTE uno de esta lista si corresponde, o null si ninguno calza: ${JSON.stringify(S.cfg.suppliers)}. "descripcion" es un resumen de máximo 8 palabras de lo comprado. Si un dato no se lee con claridad, usa null; no inventes.`;
-  try{
-    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-      body:JSON.stringify({model:LS('gf:model')||'claude-sonnet-5-5',max_tokens:500,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:dataUrl.split(',')[1]}},{type:'text',text:prompt}]}]})});
-    const j=await r.json();if(!r.ok)return{error:j.error?.message||'Error de la API'};
-    const t=j.content?.map(c=>c.text||'').join('');const m=t.match(/\{[\s\S]*\}/);return m?{data:JSON.parse(m[0])}:{error:'No pude interpretar la respuesta'};
-  }catch(e){return{error:'No pude conectar con la IA: '+e.message}}
+async function pdfItems(file){
+  await loadPdfJs();
+  const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;
+  const out=[];
+  for(let n=1;n<=doc.numPages;n++){const t=await(await doc.getPage(n)).getTextContent();
+    for(const i of t.items)if(i.str.trim())out.push({s:i.str.trim(),x:i.transform[4],y:n*10000-i.transform[5]})}
+  return out.sort((a,b)=>a.y-b.y||a.x-b.x);
 }
-function matchSupplier(ai){
-  if(!ai)return'';const list=S.cfg.suppliers;
-  for(const key of[norm(ai.rut),norm(ai.razon_social)]){if(!key)continue;const h=(S.cfg.aliases||[]).find(a=>a.ks.includes(key)&&list.includes(a.s));if(h)return h.s}
-  for(const c of[ai.proveedor,ai.razon_social]){const n=norm(c);if(!n)continue;
-    const hit=list.find(s=>norm(s)===n)||list.find(s=>norm(s).length>2&&(n.includes(norm(s))||norm(s).includes(n)));if(hit)return hit}
-  return'';
+/* Cada dato está a la derecha de su etiqueta, a la misma altura (los nombres largos ocupan dos líneas). */
+function parseTransfers(items){
+  const labels=t=>items.filter(i=>i.s.startsWith(t));
+  const value=l=>{if(!l)return'';const next=Math.min(...items.filter(i=>i.s.endsWith(':')&&i.x>l.x+80&&Math.abs(i.y-l.y)<13).map(i=>i.x),1e9);
+    return items.filter(i=>i!==l&&i.x>l.x+80&&i.x<next&&Math.abs(i.y-l.y)<13).map(i=>i.s).join(' ')};
+  const names=labels('Nombre de destino'),ops=labels('Número de operación');
+  const list=names.map((nl,k)=>{const end=names[k+1]?.y??1e9,inside=t=>labels(t).find(i=>i.y>nl.y-13&&i.y<end-13);
+    return{nombre:value(nl),rut:value(inside('RUT de destino')),monto:num(value(inside('Monto:'))),op:value(ops[k])}});
+  const auth=value(labels('Fecha y hora de autorización')[0]);
+  const below=t=>{const l=labels(t)[0];return l?items.filter(i=>i.y>l.y+5&&i.y<l.y+35&&Math.abs(i.x-l.x)<12).map(i=>i.s).join(' '):''};
+  const m=(auth||below('Fecha y hora de autorización')).match(/(\d\d)-(\d\d)-(\d{4})/);
+  const total=num(value(labels('Monto total')[0])||below('Monto total'));
+  const count=+(items.map(i=>i.s).join(' ').match(/autorizada\(s\)\s*\((\d+)\)/)?.[1]||0);
+  return{list,fecha:m?`${m[3]}-${m[2]}-${m[1]}`:'',total,count};
+}
+const words=s=>' '+String(s||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9]+/g,' ').trim()+' ';
+const destKeys=t=>[norm(t.rut),norm(t.nombre)].filter(Boolean);
+const isNoCompra=t=>(S.cfg.noCompra||[]).some(a=>a.ks.some(k=>destKeys(t).includes(k)));
+function matchSupplier(t){
+  const list=S.cfg.suppliers;
+  for(const key of destKeys(t)){const h=(S.cfg.aliases||[]).find(a=>a.ks.includes(key)&&list.includes(a.s));if(h)return h.s}
+  return list.find(s=>words(t.nombre).includes(words(s)))||'';
 }
 function learnAlias(d,sup){
   const ks=[norm(d.rut),norm(d.razon_social)].filter(k=>k&&k!==norm(sup));if(!ks.length)return;
   S.cfg.aliases=(S.cfg.aliases||[]).filter(a=>!a.ks.some(k=>ks.includes(k)));
   S.cfg.aliases.push({ks,label:[d.razon_social,d.rut].filter(Boolean).join(' · '),s:sup});
 }
-function findDup(sup,folio,iso,monto){
-  const k=iso.slice(0,7);const c=S.months[k]?.compras||{};
-  for(const[d,o]of Object.entries(c))for(const e of(o[sup]||[])){
-    if(folio&&e.f&&String(e.f)===String(folio))return`Ya existe la factura folio ${folio} de ${sup} (${fmtD(d)}).`;
-    if(d===iso&&num(e.m)===num(monto))return`Ya hay un monto igual (${CLP(monto)}) de ${sup} el ${fmtD(iso)}.`}
-  return null;
-}
-async function invoiceFlow(file){
-  const wait=modal('<p><span class="spin"></span>Leyendo la factura…</p>');
-  let photo;try{photo=await compress(file)}catch(e){wait.remove();alert(e.message);return}
-  const ai=await readInvoice(photo);wait.remove();
-  const d=ai.data||{};let sup=matchSupplier(d);
-  const today=new Date();const iso0=/^\d{4}-\d\d-\d\d$/.test(d.fecha||'')?d.fecha:`${today.getFullYear()}-${pad(today.getMonth()+1)}-${pad(today.getDate())}`;
-  const o=modal('');const sh=$('.sheet',o);
-  sh.innerHTML=`<h3>Confirmar factura</h3>
-  ${ai.error?`<div class="warn">${esc(ai.error)}</div>`:`<div class="warn ok">Leído por IA. Revisa los datos antes de guardar.${d.razon_social?`<br><span class="note">${esc(d.razon_social)} ${d.rut?'· '+esc(d.rut):''}</span>`:''}</div>`}
-  <img src="${photo}" style="width:100%;max-height:200px;object-fit:contain;background:#f3f5fa;border-radius:8px;margin-bottom:8px">
-  <div class="row"><div><label>Fecha de la factura</label><input type="date" id="fd" value="${iso0}"></div><div><label>N° folio</label><input type="text" id="ff" value="${esc(d.folio||'')}"></div></div>
-  <label>Proveedor (columna)</label><select class="f" id="fs"><option value="">— elegir —</option>${S.cfg.suppliers.map(s=>`<option ${s===sup?'selected':''}>${esc(s)}</option>`).join('')}<option value="__new">+ Proveedor nuevo…</option></select>
-  <div id="nsw" class="hide" style="margin-top:6px"><input type="text" id="fns" placeholder="Nombre del nuevo proveedor"></div>
-  <div class="row" style="margin-top:8px"><div><label>Monto total (con IVA)</label><input type="number" id="fm" value="${d.total??''}"></div></div>
-  <label>Nota</label><input type="text" id="fn" value="${esc(d.descripcion||'')}" placeholder="ej: supermercado: aceite, queso">
-  <div id="dw"></div><div id="alh" class="note" style="margin-top:6px"></div>
+async function transferFlow(file){
+  const wait=modal('<p><span class="spin"></span>Leyendo el comprobante…</p>');
+  let r;
+  try{r=parseTransfers(await pdfItems(file))}catch(e){wait.remove();alert('No pude leer el PDF: '+e.message);return}
+  if(!r.list.length||r.list.some(t=>!t.nombre||!(t.monto>0))){wait.remove();alert('No reconocí las transferencias. Sube el PDF "Comprobante de operaciones autorizadas" del Banco de Chile.');return}
+  const t0=new Date(),iso0=r.fecha||`${t0.getFullYear()}-${pad(t0.getMonth()+1)}-${pad(t0.getDate())}`;
+  /* meses donde buscar repetidas: el del comprobante y el anterior */
+  const[y,mo]=iso0.split('-').map(Number),pv=new Date(y,mo-2,1);
+  for(const k of[mKey(pv.getFullYear(),pv.getMonth()+1),iso0.slice(0,7)])if(!S.months[k])await loadMonth(k,true);
+  const used=new Set();
+  const dupOf=(t,sup,iso)=>{
+    for(const m of Object.values(S.months))for(const[d,o]of Object.entries(m.compras||{}))for(const[s,es]of Object.entries(o))for(const e of es){
+      if(used.has(e))continue;
+      if((t.op&&e.op===t.op)||(!e.op&&s===sup&&d===iso&&num(e.m)===t.monto)){used.add(e);return`Ya está en ${s} el ${fmtD(d)}`}}
+    return''};
+  const rows=r.list.map(t=>{const no=isNoCompra(t),sup=no?'':matchSupplier(t);return{...t,sel:no?'__no':sup,dup:dupOf(t,sup,iso0)}});
+  wait.remove();
+  const sum=r.list.reduce((a,t)=>a+t.monto,0);
+  const bad=(r.total&&r.total!==sum)||(r.count&&r.count!==r.list.length);
+  const o=modal('');const sh=$('.sheet',o);o.onclick=null;
+  sh.innerHTML=`<h3>Subir transferencias</h3>
+  ${bad?`<div class="warn">⚠ Leí ${r.list.length} transferencias por ${CLP(sum)}, pero el comprobante dice ${r.count} por ${CLP(r.total)}. Revisa antes de guardar.</div>`:`<div class="warn ok">${r.list.length} transferencias · ${CLP(sum)} (cuadra con el comprobante)</div>`}
+  <label>Fecha en la grilla</label><input type="date" id="fd" value="${iso0}">
+  <div style="height:8px"></div>
+  ${rows.map((t,i)=>`<div class="ent"><div class="row"><div><b>${esc(t.nombre)}</b><div class="note">${esc(t.rut)}</div></div><div class="s"><b>${CLP(t.monto)}</b></div></div>
+  <select class="f" data-i="${i}"><option value="">— elegir columna —</option><option value="__no" ${t.sel==='__no'?'selected':''}>No es compra</option>${S.cfg.suppliers.map(s=>`<option value="${esc(s)}" ${s===t.sel?'selected':''}>${esc(s)}</option>`).join('')}</select>
+  ${t.dup?`<div class="warn" style="margin:8px 0 0">⚠ ${esc(t.dup)}.<label style="margin-top:4px"><input type="checkbox" data-again="${i}"> Ingresarla de nuevo</label></div>`:''}</div>`).join('')}
   <div class="row" style="margin-top:12px"><button class="btn sec" id="cn">Cancelar</button><button class="btn" id="sv">Guardar en la grilla</button></div>`;
-  const chk=()=>{let s=$('#fs',sh).value;if(s==='__new')s=$('#fns',sh).value.trim().toUpperCase();
-    const w=s&&num($('#fm',sh).value)?findDup(s,$('#ff',sh).value.trim(),$('#fd',sh).value,$('#fm',sh).value):null;
-    const ak=[norm(d.rut),norm(d.razon_social)].filter(Boolean);const known=ak.length&&(S.cfg.aliases||[]).some(a=>a.ks.some(k=>ak.includes(k))&&a.s===s);
-    $('#alh',sh).innerHTML=s&&ak.length&&norm(d.razon_social)!==norm(s)?(known?`✔ ${esc(d.razon_social||d.rut)} ya está asociado a ${esc(s)}`:`Se recordará: <b>${esc(d.razon_social||d.rut)}</b> = <b>${esc(s)}</b> (la próxima vez se elige solo)`):'';
-    $('#dw',sh).innerHTML=w?`<div class="warn" style="margin-top:8px">⚠ ${esc(w)} Si es otra factura, puedes guardarla igual.</div>`:''};
-  $('#fs',sh).onchange=e=>{$('#nsw',sh).classList.toggle('hide',e.target.value!=='__new');chk()};
-  ['#fd','#ff','#fm','#fns'].forEach(s=>$(s,sh).oninput=chk);chk();
+  sh.querySelectorAll('select[data-i]').forEach(el=>el.onchange=()=>rows[el.dataset.i].sel=el.value);
+  sh.querySelectorAll('[data-again]').forEach(el=>el.onchange=()=>rows[el.dataset.again].again=el.checked);
   $('#cn',sh).onclick=()=>o.remove();
   $('#sv',sh).onclick=async()=>{
-    let s=$('#fs',sh).value;if(s==='__new'){s=$('#fns',sh).value.trim().toUpperCase();if(s&&!S.cfg.suppliers.includes(s)){S.cfg.suppliers.push(s);await saveCfg()}}
-    const iso=$('#fd',sh).value,m=num($('#fm',sh).value);
-    if(!s||!iso||!(m>0)){alert('Falta proveedor, fecha o monto');return}
+    const iso=$('#fd',sh).value;if(!iso){alert('Falta la fecha');return}
+    const todo=rows.filter(t=>!t.dup||t.again);
+    const miss=todo.find(t=>!t.sel);if(miss){alert('Elige columna o "No es compra" para '+miss.nombre);return}
+    $('#sv',sh).disabled=true;
     const k=iso.slice(0,7);if(!S.months[k])await loadMonth(k);
-    learnAlias(d,s);await saveCfg();
-    const pid=uid();await Store.set('p:'+pid,photo);
-    const list=[...entries(k,iso,s),{id:uid(),m,n:$('#fn',sh).value.trim(),f:$('#ff',sh).value.trim(),p:pid}];
-    setEntries(k,iso,s,list);await saveMonth(k);o.remove();S.tab='compras';S.month=k;render();
+    let n=0;
+    for(const t of todo){
+      const d={rut:t.rut,razon_social:t.nombre};
+      if(t.sel==='__no'){if(!isNoCompra(t))(S.cfg.noCompra??=[]).push({ks:destKeys(t),label:t.nombre+' · '+t.rut});continue}
+      S.cfg.noCompra=(S.cfg.noCompra||[]).filter(a=>!a.ks.some(x=>destKeys(t).includes(x)));
+      learnAlias(d,t.sel);
+      setEntries(k,iso,t.sel,[...entries(k,iso,t.sel),{id:uid(),m:t.monto,n:'Transferencia',f:'',op:t.op}]);n++;
+    }
+    await saveCfg();if(n)await saveMonth(k);o.remove();S.tab='compras';S.month=k;render();
   };
 }
 boot();
