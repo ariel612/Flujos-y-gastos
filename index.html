@@ -441,6 +441,8 @@ function vAjustes(){
   <div class="row"><input type="text" id="ns" placeholder="Nuevo proveedor"><div class="s"><button class="btn" id="nsb">Agregar</button></div></div>
   <h3>Equivalencias de empresa</h3><p class="note">Se aprenden solas al subir transferencias: el nombre y RUT del destinatario se asocian a la columna que elegiste.</p>
   ${(S.cfg.aliases||[]).map((a,i)=>`<div class="row"><div style="font-size:13px">${esc(a.label)} → <b>${esc(a.s)}</b></div><div class="s"><button class="btn red" data-ad="${i}" style="padding:4px 9px">✕</button></div></div>`).join('')||'<p class="note">Aún no hay equivalencias.</p>'}
+  <h3>Abonos a trabajadores</h3><p class="note">Destinatarios que marcaste como abono. Al subir transferencias se suman solos a los Adelantos del trabajador.</p>
+  ${(S.cfg.abonos||[]).map((a,i)=>`<div class="row"><div style="font-size:13px">${esc(a.label)} → <b>${esc(a.w)}</b></div><div class="s"><button class="btn red" data-ab="${i}" style="padding:4px 9px">✕</button></div></div>`).join('')||'<p class="note">Ninguno todavía.</p>'}
   <h3>No son compras</h3><p class="note">Destinatarios que marcaste como "No es compra". No se ingresan al subir transferencias.</p>
   ${(S.cfg.noCompra||[]).map((a,i)=>`<div class="row"><div style="font-size:13px">${esc(a.label)}</div><div class="s"><button class="btn red" data-nc="${i}" style="padding:4px 9px">✕</button></div></div>`).join('')||'<p class="note">Ninguno todavía.</p>'}</div>
   <div><div class="card" style="margin-bottom:12px"><h3 style="margin-top:0">Categorías (colores de Sueldos y gastos fijos)</h3>
@@ -465,6 +467,7 @@ function vAjustes(){
   document.querySelectorAll('[data-cn]').forEach(i=>i.onchange=async()=>{const v=i.value.trim();if(v){S.cfg.cats[i.dataset.cn].nombre=v;await saveCfg()}});
   document.querySelectorAll('[data-cd]').forEach(b=>b.onclick=async()=>{if(confirm('¿Quitar esta categoría? Las filas que la usan pasan a "Otros".')){S.cfg.cats.splice(+b.dataset.cd,1);await saveCfg();vAjustes()}});
   $('#ncb').onclick=async()=>{const v=$('#ncn').value.trim();if(v){S.cfg.cats.splice(S.cfg.cats.length-1,0,{id:'c'+uid(),nombre:v,color:'#dddddd'});await saveCfg();vAjustes()}};
+  document.querySelectorAll('[data-ab]').forEach(b=>b.onclick=async()=>{S.cfg.abonos.splice(+b.dataset.ab,1);await saveCfg();vAjustes()});
   document.querySelectorAll('[data-nc]').forEach(b=>b.onclick=async()=>{S.cfg.noCompra.splice(+b.dataset.nc,1);await saveCfg();vAjustes()});
   document.querySelectorAll('[data-ad]').forEach(b=>b.onclick=async()=>{S.cfg.aliases.splice(+b.dataset.ad,1);await saveCfg();vAjustes()});
   $('#nsb').onclick=async()=>{const v=$('#ns').value.trim().toUpperCase();if(v&&!S.cfg.suppliers.includes(v)){S.cfg.suppliers.push(v);await saveCfg();vAjustes()}};
@@ -584,6 +587,7 @@ function parseTransfers(items){
 }
 const words=s=>' '+String(s||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9]+/g,' ').trim()+' ';
 const destKeys=t=>[norm(t.rut),norm(t.nombre)].filter(Boolean);
+const abonoOf=t=>(S.cfg.abonos||[]).find(a=>a.ks.some(k=>destKeys(t).includes(k)));
 const isNoCompra=t=>(S.cfg.noCompra||[]).some(a=>a.ks.some(k=>destKeys(t).includes(k)));
 function matchSupplier(t){
   const list=S.cfg.suppliers;
@@ -609,8 +613,12 @@ async function transferFlow(file){
     for(const m of Object.values(S.months))for(const[d,o]of Object.entries(m.compras||{}))for(const[s,es]of Object.entries(o))for(const e of es){
       if(used.has(e))continue;
       if((t.op&&e.op===t.op)||(!e.op&&s===sup&&d===iso&&num(e.m)===t.monto)){used.add(e);return`Ya está en ${s} el ${fmtD(d)}`}}
+    if(t.op)for(const[mk,m]of Object.entries(S.months))for(const f of m.final||[])if((f.al||[]).some(e=>e.op===t.op))return`Ya está en los adelantos de ${f.nombre} (${mLabel(mk)})`;
     return''};
-  const rows=r.list.map(t=>{const no=isNoCompra(t),sup=no?'':matchSupplier(t);return{...t,sel:no?'__no':sup,dup:dupOf(t,sup,iso0)}});
+  const km=iso0.slice(0,7);if(!S.months[km])await loadMonth(km);
+  const workers=()=>{const f=(S.months[($('#fd')?.value||iso0).slice(0,7)]||S.months[km]).final||[];const w=f.filter(x=>x.nombre&&catOf(x)==='sueldos');return(w.length?w:f.filter(x=>x.nombre)).map(x=>x.nombre)};
+  const rows=r.list.map(t=>{const no=isNoCompra(t),ab=!no&&abonoOf(t),abOk=ab&&workers().some(w=>norm(w)===norm(ab.w)),sup=no||abOk?'':matchSupplier(t);
+    return{...t,sel:no?'__no':abOk?'__ab:'+workers().find(w=>norm(w)===norm(ab.w)):sup,dup:dupOf(t,sup,iso0)}});
   wait.remove();
   const sum=r.list.reduce((a,t)=>a+t.monto,0);
   const bad=(r.total&&r.total!==sum)||(r.count&&r.count!==r.list.length);
@@ -620,7 +628,7 @@ async function transferFlow(file){
   <label>Fecha en la grilla</label><input type="date" id="fd" value="${iso0}">
   <div style="height:8px"></div>
   ${rows.map((t,i)=>`<div class="ent"><div class="row"><div><b>${esc(t.nombre)}</b><div class="note">${esc(t.rut)}</div></div><div class="s"><b>${CLP(t.monto)}</b></div></div>
-  <select class="f" data-i="${i}"><option value="">— elegir columna —</option><option value="__no" ${t.sel==='__no'?'selected':''}>No es compra</option>${S.cfg.suppliers.map(s=>`<option value="${esc(s)}" ${s===t.sel?'selected':''}>${esc(s)}</option>`).join('')}</select>
+  <select class="f" data-i="${i}"><option value="">— elegir columna —</option><option value="__no" ${t.sel==='__no'?'selected':''}>No es compra</option><optgroup label="Abono a trabajador (va a Adelantos)">${workers().map(w=>`<option value="${esc('__ab:'+w)}" ${t.sel==='__ab:'+w?'selected':''}>Abono · ${esc(w)}</option>`).join('')}</optgroup><optgroup label="Compra (columna)">${S.cfg.suppliers.map(s=>`<option value="${esc(s)}" ${s===t.sel?'selected':''}>${esc(s)}</option>`).join('')}</optgroup></select>
   ${t.dup?`<div class="warn" style="margin:8px 0 0">⚠ ${esc(t.dup)}.<label style="margin-top:4px"><input type="checkbox" data-again="${i}"> Ingresarla de nuevo</label></div>`:''}</div>`).join('')}
   <div class="row" style="margin-top:12px"><button class="btn sec" id="cn">Cancelar</button><button class="btn" id="sv">Guardar en la grilla</button></div>`;
   sh.querySelectorAll('select[data-i]').forEach(el=>el.onchange=()=>rows[el.dataset.i].sel=el.value);
@@ -629,18 +637,25 @@ async function transferFlow(file){
   $('#sv',sh).onclick=async()=>{
     const iso=$('#fd',sh).value;if(!iso){alert('Falta la fecha');return}
     const todo=rows.filter(t=>!t.dup||t.again);
-    const miss=todo.find(t=>!t.sel);if(miss){alert('Elige columna o "No es compra" para '+miss.nombre);return}
+    const miss=todo.find(t=>!t.sel);if(miss){alert('Elige columna, abono a trabajador o "No es compra" para '+miss.nombre);return}
+    if(bad&&!confirm(`El total leído (${CLP(sum)}) no coincide con el del comprobante (${CLP(r.total)}). ¿Guardar de todos modos?`))return;
     $('#sv',sh).disabled=true;
     const k=iso.slice(0,7);if(!S.months[k])await loadMonth(k);
-    let n=0;
+    let n=0,na=0;const drop=(key,t)=>{S.cfg[key]=(S.cfg[key]||[]).filter(a=>!a.ks.some(x=>destKeys(t).includes(x)))};
     for(const t of todo){
       const d={rut:t.rut,razon_social:t.nombre};
-      if(t.sel==='__no'){if(!isNoCompra(t))(S.cfg.noCompra??=[]).push({ks:destKeys(t),label:t.nombre+' · '+t.rut});continue}
-      S.cfg.noCompra=(S.cfg.noCompra||[]).filter(a=>!a.ks.some(x=>destKeys(t).includes(x)));
+      if(t.sel==='__no'){drop('abonos',t);if(!isNoCompra(t))(S.cfg.noCompra??=[]).push({ks:destKeys(t),label:t.nombre+' · '+t.rut});continue}
+      if(t.sel.startsWith('__ab:')){
+        const w=t.sel.slice(5),row=(S.months[k].final||[]).find(x=>norm(x.nombre)===norm(w));
+        if(!row){alert(`No encontré a "${w}" en Sueldos y gastos fijos de ${mLabel(k)}. Se omitió esa transferencia.`);continue}
+        drop('noCompra',t);drop('abonos',t);(S.cfg.abonos??=[]).push({ks:destKeys(t),label:t.nombre+' · '+t.rut,w:row.nombre});
+        row.al??=[];if(!row.al.length&&num(row.adelantos))row.al.push({id:uid(),m:num(row.adelantos),n:''});
+        row.al.push({id:uid(),m:t.monto,n:'Transferencia '+fmtD(iso).slice(0,5),op:t.op});row.adelantos=row.al.reduce((a,e)=>a+num(e.m),0);na++;continue}
+      drop('noCompra',t);drop('abonos',t);
       learnAlias(d,t.sel);
       setEntries(k,iso,t.sel,[...entries(k,iso,t.sel),{id:uid(),m:t.monto,n:'Transferencia',f:'',op:t.op}]);n++;
     }
-    await saveCfg();if(n)await saveMonth(k);o.remove();S.tab='compras';S.month=k;render();
+    await saveCfg();if(n||na)await saveMonth(k);o.remove();S.tab=n||!na?'compras':'final';S.month=k;render();
   };
 }
 boot();
